@@ -50,6 +50,10 @@ Some data on Windows is from different sources:
 - The CPU load is the average number of busy CPUs in one second. On UNIX systems, it is the average of one minute.
 - The CPU frequency is the nominal value, not the maximum.
 
+## FreeBSD
+
+FreeBSD includes the `zstd` program, so no package is necessary for the comparison. That version can be different from the zstd in logami. The report does not show the cache values. It shows the CPU frequency only if FreeBSD gives it, which is usually not the case in a virtual machine.
+
 ## macOS
 
 Some data on macOS is different:
@@ -70,7 +74,7 @@ tests/bench/system_bench.sh -c
 
 It gives a caution if two systems did not write the same compressed bytes. Compare only results with the same log size.
 
-Look at "Compiler flags" in each report before you compare speeds. The first reports from Linux and Windows used `-O2`. The report from macOS used `-O3`, which is the default at this time.
+Look at "Compiler flags" in each report before you compare speeds. The first reports from Linux and Windows used `-O2`. The reports from macOS and FreeBSD, and the second report from Windows, used `-O3`, which is the default at this time.
 
 ## What the script does
 

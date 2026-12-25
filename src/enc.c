@@ -1111,7 +1111,7 @@ static int is_lossless(Enc *e, i64 first) {
     File *g = e->g;
     Cur c[NSTREAM];
     if (g->backcap < (size_t)e->n + DEC_SLACK) { g->backcap = (size_t)e->n + DEC_SLACK; free(g->back); g->back = xrealloc(NULL, g->backcap); }
-    for (int i = 0; i < NSTREAM; i++) c[i] = (Cur){ e->st[i].p, e->st[i].p + e->st[i].n };
+    for (int i = 0; i < NSTREAM; i++) c[i] = (Cur){ e->st[i].p, e->st[i].n ? e->st[i].p + e->st[i].n : e->st[i].p };
     if (dict_add(&g->check, c)) return 0;
     g->dec.k = g->check;
     return !dec_log(&g->dec, c, (u32)e->ntid, e->n, (int)e->no_nl, first, g->back, e->p);

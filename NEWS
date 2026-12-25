@@ -3,4 +3,4 @@ Version 0.1.0 (not released):
 * First version: compression and decompression with threads.
 * File format version 1. Each subsequent version of logami must read it.
 * --recover writes all good blocks of a file with damage.
-* Operates on Linux, Windows 11, and macOS with an Apple processor. The compressed files are the same.
+* Operates on Linux, FreeBSD, Windows 11, and macOS with an Apple processor. The compressed files are the same.

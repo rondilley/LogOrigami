@@ -17,3 +17,5 @@
 	* bootstrap: use the zstd library of the system, or download the zstd source to third_party/zstd.
 	* configure: added --with-system-zstd.
 	* The XXH64 checksum is now in src/util.c.
+	* Tests on FreeBSD 14.2.
+	* Do not add an offset to a null pointer when a buffer is empty.

@@ -62,10 +62,14 @@ On macOS with an Apple processor, `tests/cli.sh`, `check-full`, `make benchmark`
 - `fuzz` must have a clang with libFuzzer. The compiler from Apple does not have it.
 - `valgrind` and `gprof` are not available. `README.md` gives an alternative for leaks.
 
+On FreeBSD 14.2 (amd64), `make check` and `make benchmark` gave satisfactory results on the same date. `make check` ran with the zstd library of the system and with the zstd source. These notes apply to FreeBSD:
+
+- The sanitizer builds and the fuzz tests gave no errors. The build used `clang` directly, because `gmake` was not on the system.
+- `check-full` with the sample logs, `valgrind`, and `gprof` did not run.
+
 ## Open work
 
-1. Tests on FreeBSD, with `make check` and `make benchmark`. Such a computer is not available at this time. `system_bench.sh` ran on Linux, Windows, and macOS.
-2. Comparison of the state machine with a version that uses only a table.
+1. Comparison of the state machine with a version that uses only a table.
 
 Possible work, only if the owner agrees:
 

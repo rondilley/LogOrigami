@@ -49,7 +49,7 @@ If the lines of a log are all different, the ratio is near that of zstd.
 
 The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. The program is not released at this time.
 
-The tests ran on Linux, on Windows 11, and on macOS with an Apple processor. The compressed files are the same on the three systems.
+The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. The compressed files are the same on the four systems.
 
 ## Install
 
@@ -82,6 +82,27 @@ The build finds the system and makes the program for it: `logami.exe` on Windows
 | `--enable-hardening` | Adds compiler and linker flags that help against attacks |
 | `--disable-lto` | Does not use link-time optimization |
 | `--with-system-zstd` | Uses the zstd library of the system, also if `third_party/zstd` is there |
+
+### FreeBSD
+
+FreeBSD includes the compiler and `make`. For a release archive, no other programs are necessary. For a source tree from the repository, install these packages:
+
+```
+pkg install autoconf automake zstd pkgconf
+```
+
+Then build the program:
+
+```
+./bootstrap
+./configure
+make
+make check
+```
+
+- The package `zstd` supplies the zstd library with its header files. Without it, `./bootstrap` downloads the zstd source. The two methods operate.
+- `make check-full`, `make fuzz`, `make valgrind`, and `make gprof` must have GNU make. Install the package `gmake` before you start `./configure`.
+- If you edit `Makefile.am`, run `make` before `make dist`. If you do not, the archive can contain the previous list of files.
 
 ### Windows
 

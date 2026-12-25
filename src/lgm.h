@@ -57,7 +57,7 @@ void buf_grow(Buf *b, size_t add);
 void buf_free(Buf *b);
 static inline u8 *buf_room(Buf *b, size_t add) {
     if (unlikely(b->cap - b->n < add)) buf_grow(b, add);
-    return b->p + b->n;
+    return b->n ? b->p + b->n : b->p;                      /* NULL + 0 is not defined in C before C2y */
 }
 static inline void buf_put(Buf *b, const void *s, size_t n) {
     if (n) { memcpy(buf_room(b, n), s, n); b->n += n; }

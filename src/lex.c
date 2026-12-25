@@ -253,7 +253,7 @@ static inline unsigned op_values(const Op *o) { return o->type == F_LIT ? 0 : 1 
 static inline int is_join(u8 c) { return cclass[c] & C_WORD || c == '.' || c == ':' || c == '-' || c == '/'; }
 
 const u8 *lex_guided(Lex *x, const Tset *s, const u8 *keys, const Tmpl *t, const u8 *p, const u8 *end, const u8 **resume) {
-    const Op *ops = s->ops + t->op;
+    const Op *ops = t->nop ? s->ops + t->op : NULL;
     const u8 *q = p, *r, *tk = keys + t->key;
     u32 i;
     line_start(x);

@@ -110,7 +110,7 @@ SH_LOG_COMPILER = sh
 AM_TESTS_ENVIRONMENT = LOGAMI='$(abs_builddir)/logami$(EXEEXT)'; export LOGAMI;
 FORMAT1 = tests/format1/related_columns.lgm tests/format1/related_ipv6.lgm tests/format1/level1.lgm tests/format1/plain.lgm \
   tests/format1/encodings1.lgm tests/format1/encodings2.lgm tests/format1/encodings3.lgm tests/format1/two_files.lgm
-EXTRA_DIST = bootstrap m4/version.m4 LICENSE README.md docs/images/LogOrigami_Logo_BW.jpeg TODO maint.mk logami.1.in src/logami.rc src/logami.manifest \
+EXTRA_DIST = bootstrap m4/version.m4 LICENSE README.md docs/images/LogOrigami_Logo_BW.jpeg docs/images/LogOrigami_Logo_Text.jpeg TODO maint.mk logami.1.in src/logami.rc src/logami.manifest \
   third_party/zstd/LICENSE third_party/zstd/ORIGIN tests/system.sh tests/cli.sh tests/check.sh tests/valgrind.sh tests/gprof.sh \
   tests/fuzz/roundtrip.c tests/fuzz/decode.c tests/bench/bench.py tests/bench/stages.c tests/bench/system_bench.sh tests/bench/bench_tool.c docs/benchmarks/README.md \
   tests/format1/cksum $(FORMAT1) \
