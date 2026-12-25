@@ -92,6 +92,9 @@ libzstd_a_SOURCES = \
   third_party/zstd/zstd.h
 
 TESTS = tests/cli.sh
+# A copy from Windows has no execute permissions, so start the test with sh.
+TEST_EXTENSIONS = .sh
+SH_LOG_COMPILER = sh
 AM_TESTS_ENVIRONMENT = LOGAMI='$(abs_builddir)/logami$(EXEEXT)'; export LOGAMI;
 FORMAT1 = tests/format1/related_columns.lgm tests/format1/related_ipv6.lgm tests/format1/level1.lgm tests/format1/plain.lgm \
   tests/format1/encodings1.lgm tests/format1/encodings2.lgm tests/format1/encodings3.lgm tests/format1/two_files.lgm

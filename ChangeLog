@@ -9,3 +9,8 @@
 	* Added threads for compression and decompression.
 	* Added "make benchmark", which writes a report of the system and the speeds.
 	* Added tests, fuzz programs, and builds for valgrind and gprof.
+	* Added the Windows build with MSYS2 UCRT64.
+	* Added macOS: the tests operate with the BSD tools, and "make benchmark" shows each type of core.
+	* configure: the default flags are now "-O3 -g". Before, the build used "-g -O2".
+	* configure: clear the header lists of the previous system after a copy of the tree.
+	* The synthetic log of "make benchmark" is the same with GCC and clang.

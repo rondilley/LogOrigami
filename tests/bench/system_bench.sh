@@ -75,6 +75,8 @@ trap 'exit 2' HUP INT TERM
 CC=${CC:-cc}
 # shellcheck disable=SC2086
 $CC -std=gnu99 -O2 -o "$T/tool" "$HERE/bench_tool.c" || die "cannot compile bench_tool.c with $CC"
+# macOS: no sleep before the end of this script
+if command -v caffeinate > /dev/null; then caffeinate -i -w $$ & fi
 need=$(((ONE + MANY + MANY / 2) * 1000)) free=$(df -Pk "$T" | awk 'NR == 2 { print $4 }')
 [ "${free:-$need}" -ge "$need" ] || die "$T needs $((need / 1000)) MB of free space. Set TMPDIR, or use -s and -t"
 
@@ -120,8 +122,9 @@ MINGW*|MSYS*)
 Darwin)
     os="$(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
     cpu=$(sc machdep.cpu.brand_string) phys=$(sc hw.physicalcpu) logical=$(sc hw.logicalcpu) ram=$(mib "$(sc hw.memsize)")
-    p=$(sc hw.perflevel0.physicalcpu) e=$(sc hw.perflevel1.physicalcpu)
-    [ -n "$e" ] && phys="$phys ($p fast + $e slow)"
+    p=''                                                   # Apple processors have two or three types of cores
+    for i in 0 1 2 3; do n=$(sc hw.perflevel$i.physicalcpu) && p="${p:+$p + }$n $(sc hw.perflevel$i.name)"; done
+    case $p in *+*) phys="$phys ($p)" ;; esac
     l1=$(kib "$(sc hw.perflevel0.l1dcachesize || sc hw.l1dcachesize)") l2=$(kib "$(sc hw.perflevel0.l2cachesize || sc hw.l2cachesize)") l3=$(kib "$(sc hw.l3cachesize)")
     f=$(sc hw.cpufrequency_max) && [ -n "$f" ] && freq="$((f / 1000000)) MHz"
     [ "$(sc kern.hv_vmm_present)" = 1 ] && virt='virtual machine'
@@ -251,7 +254,7 @@ row() { [ -n "$2" ] && echo "| $1 | $(clean "$2") |"; }
         NR == 1 { next }
         $5 != "threads" {
             if ($5 != last) { last = $5
-                printf "\n## One thread: %s (%.0f MB)\n\n", $5 == "synthetic" ? "synthetic log" : $5, $8 / 1e6
+                printf "\n## One thread: %s (%.0f MB)\n\n", ($5 == "synthetic" ? "synthetic log" : $5), $8 / 1e6
                 print "| Program | Times smaller | Compress MB/s | Decompress MB/s | Compress memory MB | Decompress memory MB | Compress difference | Decompress difference |"
                 print "|---|---|---|---|---|---|---|---|" }
             one = runs == 1 || $6 ~ /^(gzip|xz|zstd -19)/
@@ -267,13 +270,12 @@ row() { [ -n "$2" ] && echo "| $1 | $(clean "$2") |"; }
             print "- One thread: source bytes for each second of CPU time. More threads: source bytes for each second of elapsed time."
             print "- The difference is the range of the middle half of the runs, as a part of the median. If it is large, other programs used the computer."
             print "- The programs read a file that is in memory, and they write to `/dev/null`. Thus the disk has no effect."
-            print "- The synthetic log is the same on each system. It has more random values than most logs from computers in operation. Thus its speed and its ratio are usually lower." }' "$CSV"
+            print "- The synthetic log is the same on each system. It has more random values than most logs from computers in operation. Thus its speed and its ratio are usually lower." }' "$CSV" || die "awk cannot make the tables"
     printf '\n## Checksums\n\nThese values must be the same on each system, if the logami version and the log size are the same.\n\n| Data | Bytes | cksum |\n|---|---|---|\n'
     echo "| Synthetic log, one thread | $((ONE * 1000000)) | $source_ck |"
-    awk -F, '$6 ~ /^logami/ && ($5 == "synthetic" || $5 == "threads" && !n++) { printf "| %s, %s | %s | %s |\n", $6, $5 == "threads" ? "log for more threads" : "log for one thread", $9, $24 }' "$CSV"
+    awk -F, '$6 ~ /^logami/ && ($5 == "synthetic" || $5 == "threads" && !n++) { printf "| %s, %s | %s | %s |\n", $6, ($5 == "threads" ? "log for more threads" : "log for one thread"), $9, $24 }' "$CSV" || die "awk cannot make the table of checksums"
     if [ -s "$T/errors" ]; then printf '\n## Failures\n\n'; cat "$T/errors"; fi
     if [ -s "$T/skipped" ]; then printf '\n## Tools that were not measured\n\n'; cat "$T/skipped"; fi
-    busy "$load0" && printf '\n**Caution:** other programs used the CPU before the test. The speeds can be too low.\n'
 } > "$MD"
 cp "$MD" "$OUT/$NAME.md" && cp "$CSV" "$OUT/$NAME.csv" || die "cannot write the results to $OUT"
 say "Results: $OUT/$NAME.md and $NAME.csv"

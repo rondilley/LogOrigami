@@ -60,24 +60,34 @@ static int gen(long mb) {
         if (rnd(4) == 0) t += 1 + few(4);
         s = (unsigned)(t % 86400);
         n = snprintf(b, sizeof b, "2026-01-%02uT%02u:%02u:%02u+00:00 host%02u ", 1 + (unsigned)(t / 86400 % 28), s / 3600, s / 60 % 60, s % 60, h);
+/* C does not specify the sequence of calls in an argument list: GCC and clang are different. Thus each random
+   value has its own statement. The sequence is that of GCC, which made the first reports. */
 #define P(...) n += snprintf(b + n, sizeof b - (size_t)n, __VA_ARGS__)
         if (k < 35) {
-            unsigned len = 40 + few(1460);
+            unsigned len = 40 + few(1460), dpt = few(3) ? 443u : 22u + few(8000), tcp = rnd(4), id = rnd(65536), ttl = 40 + few(80);
+            unsigned d = 1 + few(250), c = few(8), eth = few(3), drop = rnd(5);
             P("kernel: FW %s IN=eth%u OUT= SRC=198.51.100.%u DST=10.0.%u.%u LEN=%u TTL=%u ID=%u PROTO=%s SPT=%u DPT=%u\n",
-              rnd(5) ? "DROP" : "ACCEPT", few(3), a, few(8), 1 + few(250), len, 40 + few(80), rnd(65536), rnd(4) ? "TCP" : "UDP", p, few(3) ? 443u : 22u + few(8000));
+              drop ? "DROP" : "ACCEPT", eth, a, c, d, len, ttl, id, tcp ? "TCP" : "UDP", p, dpt);
         } else if (k < 55) {
             const char *u = user[few(10)];
             if (rnd(3)) P("sshd[%u]: Failed password for %s from 203.0.113.%u port %u ssh2\n", pid, u, a, p);
-            else P("sshd[%u]: Accepted publickey for %s from 10.0.%u.%u port %u ssh2\n", pid, u, few(8), 1 + few(250), p);
+            else {
+                unsigned d = 1 + few(250), c = few(8);
+                P("sshd[%u]: Accepted publickey for %s from 10.0.%u.%u port %u ssh2\n", pid, u, c, d, p);
+            }
         } else if (k < 75) {
-            P("httpd[%u]: 192.0.2.%u \"GET %s HTTP/1.1\" %u %u %u.%03u\n", pid, a, page[few(8)], few(12) ? 200u : 404u, few(90000), few(3), rnd(1000));
+            unsigned ms = rnd(1000), sec = few(3), size = few(90000), good = few(12), path = few(8);
+            P("httpd[%u]: 192.0.2.%u \"GET %s HTTP/1.1\" %u %u %u.%03u\n", pid, a, page[path], good ? 200u : 404u, size, sec, ms);
         } else if (k < 87) {
+            unsigned st = few(5), tenth = rnd(10), sec = few(30), ip = 1 + few(20), mx = 1 + few(4), to = few(500), q1 = rnd(256), q0 = rnd(0xffffffffu);
             P("postfix/smtp[%u]: %08X%02X: to=<user%u@example.com>, relay=mx%u.example.com[192.0.2.%u]:25, delay=%u.%u, status=%s\n",
-              pid, rnd(0xffffffffu), rnd(256), few(500), 1 + few(4), 1 + few(20), few(30), rnd(10), status[few(5)]);
+              pid, q0, q1, to, mx, ip, sec, tenth, status[st]);
         } else if (k < 95) {
-            P("dhcpd[%u]: DHCPACK on 10.0.%u.%u to 02:00:5e:%02x:%02x:%02x via eth%u\n", 700 + h, few(8), 1 + a, few(4), few(256), a, few(3));
+            unsigned eth = few(3), m1 = few(256), m0 = few(4), c = few(8);
+            P("dhcpd[%u]: DHCPACK on 10.0.%u.%u to 02:00:5e:%02x:%02x:%02x via eth%u\n", 700 + h, c, 1 + a, m0, m1, a, eth);
         } else {
-            P("systemd[1]: %s.service: Deactivated successfully, consumed %u.%03us CPU time\n", unit[few(6)], few(20), rnd(1000));
+            unsigned ms = rnd(1000), sec = few(20), name = few(6);
+            P("systemd[1]: %s.service: Deactivated successfully, consumed %u.%03us CPU time\n", unit[name], sec, ms);
         }
         if ((uint64_t)n > left) n = (int)left;              /* the last line can be cut */
         if (fwrite(b, 1, (size_t)n, stdout) != (size_t)n) { perror("bench_tool: write"); return 1; }

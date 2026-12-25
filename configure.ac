@@ -5,11 +5,11 @@ AC_INIT([logami], VERSION_NUMBER, [ron.dilley@uberadmin.com], [logami])
 AC_CONFIG_SRCDIR([src/lgm.h])
 AC_CONFIG_AUX_DIR([config])
 AC_CONFIG_MACRO_DIR([m4])
+dnl This must be before the first macro that looks for the compiler: that macro sets "-g -O2" if CFLAGS is not set.
+: ${CFLAGS="-O3 -g"}
 AC_USE_SYSTEM_EXTENSIONS
 AM_INIT_AUTOMAKE([1.14 gnu subdir-objects dist-bzip2])
 AM_SILENT_RULES([yes])
-
-: ${CFLAGS="-O3 -g"}
 
 dnl The system of this build. If the tree has compiled files from a different system, config.status removes them.
 AC_MSG_CHECKING([for the name of the system])
@@ -21,6 +21,10 @@ AC_CONFIG_COMMANDS([config.system], [
     if test "x$old" != "x$build_system" && test -f libzstd.a; then
         AC_MSG_NOTICE([removing the compiled files of a different system])
         rm -f src/*.o src/*.obj third_party/zstd/*/*.o third_party/zstd/*/*.obj libzstd.a "logami$exeext"
+        # The lists of header files have paths of the previous system. make must read them, so keep empty files.
+        for f in src/.deps/*.Po third_party/zstd/*/.deps/*.Po; do
+            if test -f "$f"; then echo '# dummy' > "$f"; fi
+        done
     fi
     echo "$build_system" > config.system
 ], [build_system='$BUILD_SYSTEM' exeext='$EXEEXT'])

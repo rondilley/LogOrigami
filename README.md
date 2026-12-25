@@ -2,7 +2,7 @@
 
 by Ron Dilley <ron.dilley@uberadmin.com>
 
-logami is a lossless compressor for text logs. It is a small command line program for UNIX systems and Windows, in C.
+logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C.
 
 Logs contain the same text again and again. logami finds the constant text of each line (the template) one time. It stores the times, numbers, and addresses as integers, in columns. Then it compresses the columns with zstd, which is part of the program.
 
@@ -45,7 +45,7 @@ If the lines of a log are all different, the ratio is near that of zstd.
 
 The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. The program is not released at this time.
 
-The tests ran on Linux and on Windows 11. The compressed files are the same on the two systems.
+The tests ran on Linux, on Windows 11, and on macOS with an Apple processor. The compressed files are the same on the three systems.
 
 ## Install
 
@@ -91,6 +91,30 @@ The result is `logami.exe`. MSYS2 and other DLLs are not necessary to run it, so
 - File names can contain all Unicode characters.
 - In PowerShell before version 7.4, do not send compressed data through `|` or `>`. That shell changes binary data. Use `-o` as an alternative.
 - `make check-full`, `make fuzz`, and `make valgrind` are for UNIX systems only.
+
+### macOS
+
+Apple supplies the compiler and `make`. Install them with this command:
+
+```
+xcode-select --install
+```
+
+For a release archive, no other programs are necessary. For a source tree from the repository, install autoconf and automake, for example with Homebrew:
+
+```
+brew install autoconf automake
+./bootstrap
+./configure
+make
+make check
+```
+
+- `make check-full` operates with the compiler from Apple.
+- `make fuzz` must have a clang with libFuzzer. The compiler from Apple does not have it.
+- `make valgrind` and `make gprof` do not operate, because macOS does not have these programs. To find leaks, use `leaks --atExit -- ./logami -t FILE.lgm`.
+- The completion of options with the Tab key must have bash 4.0 or a subsequent version. macOS has bash 3.2, and its default shell is zsh.
+- To compress the system log, use `log show --last 1h --style syslog | logami > system.lgm`.
 
 ## Use
 

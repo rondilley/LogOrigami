@@ -50,6 +50,16 @@ Some data on Windows is from different sources:
 - The CPU load is the average number of busy CPUs in one second. On UNIX systems, it is the average of one minute.
 - The CPU frequency is the nominal value, not the maximum.
 
+## macOS
+
+Some data on macOS is different:
+
+- The report shows the number of cores of each type, for example "2 Super + 4 Performance + 6 Efficiency". macOS selects the core for each thread. Thus the speed does not increase equally with each thread.
+- The cache values are those of the fastest type of core.
+- Apple processors do not give a maximum frequency, so the report does not show it.
+- The script starts `caffeinate`, which prevents sleep until the script stops.
+- macOS does not include zstd. To get the comparison, install it, for example with `brew install zstd`.
+
 ## Compare the systems
 
 This command writes one table with all the results in this directory:
@@ -59,6 +69,8 @@ tests/bench/system_bench.sh -c
 ```
 
 It gives a caution if two systems did not write the same compressed bytes. Compare only results with the same log size.
+
+Look at "Compiler flags" in each report before you compare speeds. The first reports from Linux and Windows used `-O2`. The report from macOS used `-O3`, which is the default at this time.
 
 ## What the script does
 

@@ -50,12 +50,12 @@ PROF_FILES ?= $(wildcard samples/private/daemon.log samples/private/tacacs.log s
 $(B)/logami-prof: $(SRC:%=src/%.c) src/main.c src/lgm.h $(ZOBJ)
 	$(CC) $(STD) -O3 -g -pg -no-pie -fno-inline-functions-called-once -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ)
 valgrind: $(B)/logami$(EXE)
-	VALGRIND="$(VALGRIND)" tests/valgrind.sh
+	VALGRIND="$(VALGRIND)" sh tests/valgrind.sh
 gprof: $(B)/logami-prof
-	tests/gprof.sh $(PROF_FILES)
+	sh tests/gprof.sh $(PROF_FILES)
 
 check-full: $(B)/logami$(EXE) $(B)/logami-san $(B)/logami-tsan
-	tests/check.sh
+	sh tests/check.sh
 FUZZ_TIME ?= 60
 fuzz: $(B)/fuzz-roundtrip $(B)/fuzz-decode
 	mkdir -p $(B)/corpus-roundtrip $(B)/corpus-decode

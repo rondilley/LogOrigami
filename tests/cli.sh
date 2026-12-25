@@ -56,11 +56,13 @@ if MSYS=winsymlinks:nativestrict ln -s keep s.lgm 2> /dev/null && [ -L s.lgm ]; 
     cmp -s keep keep2; ok $? "the target of the link did not change"
 else echo "SKIPPED: this system cannot make a symbolic link"; fi
 
+# head of macOS refuses the count 0
+first() { [ "$1" = 0 ] || head -c "$1" log.lgm; }
 s=$(wc -c < log.lgm)
 for at in 0 9 20 50 100 $((s / 2)) $((s - 10)); do
-    { head -c "$at" log.lgm; printf '\245\132'; tail -c +$((at + 3)) log.lgm; } > dmg
+    { first "$at"; printf '\245\132'; tail -c +$((at + 3)) log.lgm; } > dmg
     is 1 "damage at byte $at" "$L" -t dmg
-    head -c "$at" log.lgm > short
+    first "$at" > short
     is 1 "a file of $at bytes" "$L" -t short
 done
 
@@ -75,7 +77,7 @@ s1=$(wc -c < t1)
 # Damage recovery. Each part has its own templates and strings, so the later blocks need the dictionary copy.
 for k in a b c; do sed "s/Failed password for user/$k failed for $k/; s/ ssh2/ $k/" keep; done > parts
 cat parts parts parts > three; "$L" -c three > t3
-u32() { od -An -tu1 -j "$1" -N 4 t3 | awk '{ print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }'; }
+u32() { od -An -tu1 -j "$1" -N 4 t3 | awk 'NF { print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }'; }
 b1=$((48 + 64 + $(u32 64))); n0=$(u32 60); n1=$(u32 $((b1 + 12)))      # block 1: its place. Source bytes of blocks 0 and 1
 flip() { { head -c "$1" t3; printf '\245\132'; tail -c +$(($1 + 3)) t3; } > dmg; }
 { head -c "$n0" three; tail -c +$((n0 + n1 + 1)) three; } > want

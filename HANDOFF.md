@@ -53,11 +53,16 @@ Two rules apply to each change of the encoder:
 | `./configure && make && make benchmark` | System data and benchmark of this computer, in `docs/benchmarks/`. It operates without the sample logs. |
 | `./configure && make distcheck` | Release archive |
 
-All of these passed for the version 1 code on 2026-12-25. Do not run other work at the same time as the benchmark.
+All of these passed on Linux for the version 1 code on 2026-12-25. Do not run other work at the same time as the benchmark.
+
+On macOS with an Apple processor, `tests/cli.sh`, `check-full`, `make benchmark`, and `make distcheck` passed on the same date. The other targets have these limits:
+
+- `fuzz` must have a clang with libFuzzer. The compiler from Apple does not have it.
+- `valgrind` and `gprof` are not available. `README.md` gives an alternative for leaks.
 
 ## Open work
 
-1. Tests on FreeBSD and macOS, with `make check` and `make benchmark`. Such computers are not available at this time. `system_bench.sh` ran on Linux only, with replacement system commands for the other two systems.
+1. Tests on FreeBSD, with `make check` and `make benchmark`. Such a computer is not available at this time. `system_bench.sh` ran on Linux, Windows, and macOS.
 2. Comparison of the state machine with a version that uses only a table.
 
 Possible work, only if the owner agrees:

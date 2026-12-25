@@ -122,6 +122,9 @@ Decompress to the standard output and find text:
 Compress the output of a different program:
 .B journalctl | logami > journal.lgm
 .TP
+Compress the system log of macOS:
+.B log show \-\-last 1h \-\-style syslog | logami > system.lgm
+.TP
 Put two compressed files together:
 .B cat a.lgm b.lgm > ab.lgm
 .TP
