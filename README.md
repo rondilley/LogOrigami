@@ -2,7 +2,7 @@
 
 by Ron Dilley <ron.dilley@uberadmin.com>
 
-logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, in C.
+logami is a lossless compressor for text logs. It is a small command line program for UNIX systems and Windows, in C.
 
 Logs contain the same text again and again. logami finds the constant text of each line (the template) one time. It stores the times, numbers, and addresses as integers, in columns. Then it compresses the columns with zstd, which is part of the program.
 
@@ -45,7 +45,7 @@ If the lines of a log are all different, the ratio is near that of zstd.
 
 The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. The program is not released at this time.
 
-The tests ran on Linux only.
+The tests ran on Linux and on Windows 11. The compressed files are the same on the two systems.
 
 ## Install
 
@@ -60,11 +60,37 @@ sudo make install
 
 For a source tree from the repository, install autoconf and automake, then run `./bootstrap` first.
 
+The build finds the system and makes the program for it: `logami.exe` on Windows, and `logami` on Linux, BSD, and macOS. If you copy the tree to a different system, run `./bootstrap` and `./configure` again. `configure` removes the compiled files of the previous system. If the autotools versions are the same on the two systems, `make` starts `configure` for you.
+
 | Option of configure | Result |
 |---|---|
 | `--prefix=DIR` | Installs below `DIR`. The default is `/usr/local`. |
 | `--enable-hardening` | Adds compiler and linker flags that help against attacks |
 | `--disable-lto` | Does not use link-time optimization |
+
+### Windows
+
+The build uses MSYS2 with the UCRT64 compiler. Install these packages:
+
+```
+pacman -S --needed make autoconf automake mingw-w64-ucrt-x86_64-gcc
+```
+
+Open the "MSYS2 UCRT64" shell and go to the source tree. Then build the program:
+
+```
+./bootstrap
+./configure
+make
+make check
+```
+
+The result is `logami.exe`. MSYS2 and other DLLs are not necessary to run it, so you can copy it to a directory in your `PATH`. It operates in PowerShell, in `cmd.exe`, and in the MSYS2 shells.
+
+- logami replaces wildcards such as `*.log` with the file names.
+- File names can contain all Unicode characters.
+- In PowerShell before version 7.4, do not send compressed data through `|` or `>`. That shell changes binary data. Use `-o` as an alternative.
+- `make check-full`, `make fuzz`, and `make valgrind` are for UNIX systems only.
 
 ## Use
 

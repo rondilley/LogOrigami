@@ -32,6 +32,8 @@
 | `src/file.c` | File input and output, threads, and `--recover` |
 | `src/main.c` | Command line |
 | `src/util.c`, `src/lgm.h` | Shared functions and definitions |
+| `src/win.c`, `src/win.h` | System functions for Windows |
+| `src/logami.rc`, `src/logami.manifest` | Windows: UTF-8 file names and long paths |
 
 Two rules apply to each change of the encoder:
 
@@ -42,12 +44,12 @@ Two rules apply to each change of the encoder:
 
 | Command | Result |
 |---|---|
-| `make -s -f maint.mk -j16 all` | Development build, `build/logami` |
+| `make -s -f maint.mk -j16 all` | Development build, `build/SYSTEM/logami`. `sh tests/system.sh` shows SYSTEM, for example `linux-x86_64`. |
 | `make -f maint.mk check-full` | Lossless test of 52 files, also with sanitizers |
 | `tests/cli.sh` | 91 command line tests |
 | `make -f maint.mk fuzz` | Fuzz tests |
 | `make -f maint.mk valgrind` | Memory errors and leaks. valgrind must be on the system. |
-| `python3 tests/bench/bench.py --logami build/logami --levels 1,3,9 --gate` | Benchmark |
+| `python3 tests/bench/bench.py --logami build/linux-x86_64/logami --levels 1,3,9 --gate` | Benchmark |
 | `./configure && make && make benchmark` | System data and benchmark of this computer, in `docs/benchmarks/`. It operates without the sample logs. |
 | `./configure && make distcheck` | Release archive |
 

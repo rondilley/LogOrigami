@@ -1,9 +1,11 @@
-/* Helper of system_bench.sh. It needs only a POSIX system, so all systems measure in the same way.
+/* Helper of system_bench.sh. It needs only a POSIX system or Windows, so all systems measure in the same way.
  *   bench_tool gen MB            writes a synthetic log. Each system makes the same bytes.
  *   bench_tool run N OUT FILE CMD..  runs CMD one time to warm up, then N times or more (until the runs
  *                                take 1 second, 99 at most), with FILE as stdin and OUT as stdout.
  *                                N = 0: one run, without the warm-up. Output, on one line: CPU seconds
  *                                (median, first quartile, third quartile), elapsed seconds (the same), memory in KB
+ *   bench_tool system            Windows only: the system data, as lines of NAME=VALUE
+ *   bench_tool load              Windows only: the average number of busy CPUs in one second
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -17,12 +19,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define PSAPI_VERSION 2
+#include <io.h>
+#include <windows.h>
+#include <psapi.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <x86intrin.h>
+#include <cpuid.h>
+#define HAVE_TSC 1
+#endif
+#else
 #include <sys/types.h>
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#endif
 
 /* ---- synthetic log: integers only, thus no difference between systems ---- */
 static uint64_t seed = 88172645463325252u;
@@ -74,8 +88,126 @@ static int gen(long mb) {
 }
 
 /* ---- measurement ---- */
-static double sec(struct timeval t) { return (double)t.tv_sec + (double)t.tv_usec / 1e6; }
 static int cmp(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
+
+#ifdef _WIN32
+static double ticks(FILETIME t) { return (double)((uint64_t)t.dwHighDateTime << 32 | t.dwLowDateTime) / 1e7; }
+static double now(void) { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return (double)t.QuadPart / (double)f.QuadPart; }
+static int winerr(const char *what) { fprintf(stderr, "bench_tool: %s: Windows error %lu\n", what, GetLastError()); return 1; }
+
+static int once(const char *out, const char *file, char **cmd, double *cpu, double *wall, long *kb) {
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    STARTUPINFOA si = { .cb = sizeof si, .dwFlags = STARTF_USESTDHANDLES };
+    PROCESS_INFORMATION p;
+    PROCESS_MEMORY_COUNTERS m = { .cb = sizeof m };
+    FILETIME t0, t1, k, u;
+    DWORD st;
+    char line[8192];
+    size_t n = 0;
+    /* The arguments have no quotation marks, but the path of the program can have spaces. */
+    for (int i = 0; cmd[i]; i++) {
+        int w = snprintf(line + n, sizeof line - n, "%s\"%s\"", i ? " " : "", cmd[i]);
+        if (w < 0 || (size_t)w >= sizeof line - n) { fputs("bench_tool: the command is too long\n", stderr); return 1; }
+        n += (size_t)w;
+    }
+    si.hStdInput = CreateFileA(file, GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, NULL);
+    if (si.hStdInput == INVALID_HANDLE_VALUE) return winerr(file);
+    si.hStdOutput = CreateFileA(out, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, 0, NULL);
+    if (si.hStdOutput == INVALID_HANDLE_VALUE) { winerr(out); CloseHandle(si.hStdInput); return 1; }
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    double a = now();
+#ifdef HAVE_TSC
+    uint64_t c0 = __rdtsc();
+#endif
+    int ok = CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &p);
+    if (!ok) winerr(cmd[0]);
+    CloseHandle(si.hStdInput); CloseHandle(si.hStdOutput);
+    if (!ok) return 1;
+    WaitForSingleObject(p.hProcess, INFINITE);
+    *wall = now() - a;
+#ifdef HAVE_TSC
+    uint64_t c1 = __rdtsc();
+#endif
+    ok = GetExitCodeProcess(p.hProcess, &st) && GetProcessTimes(p.hProcess, &t0, &t1, &k, &u) && GetProcessMemoryInfo(p.hProcess, &m, sizeof m);
+    if (!ok) winerr("measurement");
+    else if (st) { fprintf(stderr, "bench_tool: %s failed (status %lu)\n", cmd[0], st); ok = 0; }
+    else {
+        *cpu = ticks(k) + ticks(u);
+#ifdef HAVE_TSC
+        /* The CPU times of Windows have steps of 15.6 ms. The cycles are exact, and have the frequency of the TSC. */
+        ULONG64 c;
+        if (QueryProcessCycleTime(p.hProcess, &c) && c && c1 > c0) {
+            double exact = (double)c / (double)(c1 - c0) * *wall;
+            if (getenv("BENCH_TOOL_DEBUG")) fprintf(stderr, "cycles %.4f s, times %.4f s\n", exact, *cpu);
+            *cpu = exact;
+        }
+#endif
+        *kb = (long)(m.PeakWorkingSetSize / 1024);
+    }
+    CloseHandle(p.hThread); CloseHandle(p.hProcess);
+    return !ok;
+}
+
+static void reg(const char *key, const char *name, char *b, DWORD n) {
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, NULL, b, &n)) *b = 0;
+}
+
+static int sysdata(void) {
+    static const char nt[] = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", c0[] = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0";
+    char s[256], v[256], b[256];
+    DWORD mhz = 0, n = sizeof mhz;
+    SYSTEM_INFO si;
+    MEMORYSTATUSEX ms = { .dwLength = sizeof ms };
+    SYSTEM_POWER_STATUS ps;
+    reg(nt, "ProductName", s, sizeof s); reg(nt, "DisplayVersion", v, sizeof v); reg(nt, "CurrentBuildNumber", b, sizeof b);
+    /* The registry of Windows 11 contains the name Windows 10. */
+    if (!strncmp(s, "Windows 10", 10) && atoi(b) >= 22000) s[9] = '1';
+    printf("os=%s %s\nbuild=%s\n", s, v, b);
+    reg(c0, "ProcessorNameString", s, sizeof s); printf("cpu=%s\n", s);
+    if (!RegGetValueA(HKEY_LOCAL_MACHINE, c0, "~MHz", RRF_RT_REG_DWORD, NULL, &mhz, &n)) printf("mhz=%lu\n", mhz);
+    reg("HARDWARE\\DESCRIPTION\\System\\BIOS", "SystemProductName", s, sizeof s); printf("model=%s\n", s);
+    GetSystemInfo(&si); printf("page=%lu\nlogical=%lu\n", si.dwPageSize, GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
+    if (GlobalMemoryStatusEx(&ms)) printf("ram=%llu\n", (unsigned long long)ms.ullTotalPhys);
+    if (GetSystemPowerStatus(&ps) && ps.ACLineStatus < 2) printf("power=%s\n", ps.ACLineStatus ? "mains" : "battery");
+    n = 0;
+    GetLogicalProcessorInformationEx(RelationAll, NULL, &n);
+    char *p = malloc(n);
+    if (p && GetLogicalProcessorInformationEx(RelationAll, (void *)p, &n)) {
+        int cores = 0, seen[4] = { 0 };
+        for (DWORD i = 0; i < n;) {
+            SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *x = (void *)(p + i);
+            if (x->Relationship == RelationProcessorCore) cores++;
+            if (x->Relationship == RelationCache && x->Cache.Level < 4 && x->Cache.Type != CacheInstruction && !seen[x->Cache.Level]++)
+                printf("l%d=%lu\n", x->Cache.Level, x->Cache.CacheSize);
+            i += x->Size;
+        }
+        printf("cores=%d\n", cores);
+    }
+    free(p);
+#ifdef HAVE_TSC
+    unsigned r[4];
+    if (__get_cpuid(1, r, r + 1, r + 2, r + 3) && r[2] >> 31) puts("hypervisor=1");
+    printf("feat=");
+#define FEAT(f) if (__builtin_cpu_supports(#f)) printf("%s ", #f)
+    __builtin_cpu_init();
+    if (__builtin_cpu_supports("sse4.2")) printf("sse4_2 ");
+    FEAT(avx2); FEAT(bmi2); FEAT(avx512f); FEAT(avx512bw);
+    puts("");
+#endif
+    return 0;
+}
+
+static int load(void) {
+    FILETIME i0, k0, u0, i1, k1, u1;
+    if (!GetSystemTimes(&i0, &k0, &u0)) return winerr("load");
+    Sleep(1000);
+    if (!GetSystemTimes(&i1, &k1, &u1)) return winerr("load");
+    double all = ticks(k1) - ticks(k0) + ticks(u1) - ticks(u0), idle = ticks(i1) - ticks(i0);     /* the kernel time includes the idle time */
+    printf("%.2f\n", all > 0 ? (all - idle) / all * (double)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) : 0);
+    return 0;
+}
+#else
+static double sec(struct timeval t) { return (double)t.tv_sec + (double)t.tv_usec / 1e6; }
 
 static int once(const char *out, const char *file, char **cmd, double *cpu, double *wall, long *kb) {
     struct timespec a, b;
@@ -106,8 +238,14 @@ static int once(const char *out, const char *file, char **cmd, double *cpu, doub
 #endif
     return 0;
 }
+#endif
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    _setmode(1, _O_BINARY);
+    if (argc == 2 && !strcmp(argv[1], "system")) return sysdata();
+    if (argc == 2 && !strcmp(argv[1], "load")) return load();
+#endif
     if (argc == 3 && !strcmp(argv[1], "gen") && atol(argv[2]) > 0) return gen(atol(argv[2]));
     if (argc >= 6 && !strcmp(argv[1], "run")) {
         double c[99], w[99], sum = 0;

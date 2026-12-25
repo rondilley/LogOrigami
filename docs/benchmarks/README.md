@@ -11,6 +11,8 @@ Each system has two files in this directory:
 
 You must have a C compiler. zstd is optional, but it gives a comparison.
 
+On Windows, use the "MSYS2 UCRT64" shell. The primary `README.md` shows how to install the compiler.
+
 ```
 ./configure
 make
@@ -38,6 +40,15 @@ make benchmark BENCH_ARGS='-a -m "Raspberry Pi 5 with fan"'
 | `LOG ...` | Also measures these logs |
 
 The temporary files use 900 MB of disk space with the default values. To use a different disk, set `TMPDIR`.
+
+## Windows
+
+Some data on Windows is from different sources:
+
+- The CPU time is the number of CPU cycles divided by the frequency of the time counter. The usual CPU time of Windows has steps of 15.6 ms, which is too large for short runs.
+- The memory is the largest working set of the program.
+- The CPU load is the average number of busy CPUs in one second. On UNIX systems, it is the average of one minute.
+- The CPU frequency is the nominal value, not the maximum.
 
 ## Compare the systems
 

@@ -8,10 +8,18 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <getopt.h>
-#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <io.h>
+#include "win.h"
+#else
+#include <sys/resource.h>
+#endif
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
 
 #ifndef PACKAGE_VERSION
 #define PACKAGE_VERSION "unknown"
@@ -50,6 +58,9 @@ static double now(clockid_t c) { struct timespec t; clock_gettime(c, &t); return
 
 /* The largest resident memory in MB. On Linux, ru_maxrss can include the program that started this one. */
 static double peak_mb(void) {
+#ifdef _WIN32
+    return win_peak_mb();
+#else
     FILE *f = fopen("/proc/self/status", "r");
     long kb = 0; char l[256];
     if (f) { while (fgets(l, sizeof l, f)) if (sscanf(l, "VmHWM: %ld", &kb) == 1) break; fclose(f); }
@@ -62,6 +73,7 @@ static double peak_mb(void) {
 #endif
     }
     return (double)kb / 1024;
+#endif
 }
 
 static void report(const char *name, const Stats *s, int decoded, int verbose, double el, double cpu) {
@@ -85,18 +97,55 @@ typedef struct { int dec, test, recover, to_stdout, force, verbose; const char *
 
 static int fail(const char *name, const char *why) { fprintf(stderr, "logami: %s: %s\n", name, why); return 1; }
 
-static int cores(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n < 1 ? 1 : n > THREADS_MAX ? THREADS_MAX : (int)n; }
+#ifdef _WIN32
+#define sys_cores() win_cores()
+#define is_terminal(fd) win_is_console(fd)
+#else
+#define sys_cores() sysconf(_SC_NPROCESSORS_ONLN)
+#define is_terminal(fd) isatty(fd)
+#endif
+static int cores(void) { long n = sys_cores(); return n < 1 ? 1 : n > THREADS_MAX ? THREADS_MAX : (int)n; }
 /* Half of the CPUs, because two of them are frequently one core. 8 at most, because of the memory. */
 static int default_threads(void) { int n = cores() / 2; return n < 1 ? 1 : n > 8 ? 8 : n; }
+
+/* a is the status of the open source file in. */
+static int is_source(FILE *in, const struct stat *a, const char *dst) {
+#ifdef _WIN32
+    (void)a;
+    return win_same_file(fileno(in), dst);
+#else
+    struct stat b;
+    (void)in;
+    return !stat(dst, &b) && a->st_dev == b.st_dev && a->st_ino == b.st_ino;
+#endif
+}
+
+/* If the user did not give the name (own is 1), do not write through a symbolic link. */
+static int create(const char *dst, int own, int force, int mode) {
+    int fl = O_WRONLY | O_CREAT | O_BINARY | (force ? O_TRUNC : O_EXCL);
+#ifdef _WIN32
+    if (own && win_is_link(dst)) { errno = force ? ELOOP : EEXIST; return -1; }
+#else
+    if (own) fl |= O_NOFOLLOW;
+#endif
+    return open(dst, fl, mode);
+}
 
 static int one(const char *name, const Opt *o) {
     int std = !strcmp(name, "-"), bad;
     char path[4096] = "", err[256];
     const char *shown = std ? "stdin" : name, *dst = o->output;
-    struct stat a, b;
+    struct stat a;
     FILE *in = std ? stdin : fopen(name, "rb"), *out = NULL;
     Stats st;
-    if (!in) return fail(shown, strerror(errno));
+    if (!in) {
+        int e = errno;                                     /* Windows cannot open a directory */
+        return fail(shown, !stat(name, &a) && S_ISDIR(a.st_mode) ? "is a directory" : strerror(e));
+    }
+#ifdef _WIN32
+    if (std) _setmode(STDIN_FILENO, _O_BINARY);
+    if (!o->test && !dst && (o->to_stdout || std)) _setmode(STDOUT_FILENO, _O_BINARY);
+#endif
     if (fstat(fileno(in), &a)) { bad = fail(shown, strerror(errno)); goto close_in; }
     if (S_ISDIR(a.st_mode)) { bad = fail(shown, "is a directory"); goto close_in; }
     if (!o->test && !dst && !o->to_stdout && !std) {
@@ -109,13 +158,12 @@ static int one(const char *name, const Opt *o) {
         dst = path;
     }
     if (dst) {
-        if (!stat(dst, &b) && a.st_dev == b.st_dev && a.st_ino == b.st_ino) { bad = fail(dst, "is the source file"); goto close_in; }
-        /* If the user did not give the name, do not write through a symbolic link. */
-        int fd = open(dst, O_WRONLY | O_CREAT | (dst == path ? O_NOFOLLOW : 0) | (o->force ? O_TRUNC : O_EXCL), std ? 0666 : a.st_mode & 0666);
+        if (is_source(in, &a, dst)) { bad = fail(dst, "is the source file"); goto close_in; }
+        int fd = create(dst, dst == path, o->force, std ? 0666 : a.st_mode & 0666);
         if (fd < 0 || !(out = fdopen(fd, "wb"))) { bad = fail(dst, errno == EEXIST ? "exists. Use -f to write over it." : strerror(errno)); if (fd >= 0) close(fd); goto close_in; }
     } else if (!o->test) {
         out = stdout;
-        if (!o->dec && isatty(STDOUT_FILENO)) { bad = fail(shown, "does not write compressed data to a terminal"); goto close_in; }
+        if (!o->dec && is_terminal(STDOUT_FILENO)) { bad = fail(shown, "does not write compressed data to a terminal"); goto close_in; }
     }
     setvbuf(in, NULL, _IONBF, 0);                          /* the reads and writes are large */
     if (out) setvbuf(out, NULL, _IOFBF, 1 << 16);
@@ -125,7 +173,12 @@ static int one(const char *name, const Opt *o) {
     if (dst) {
         if (fclose(out) && !bad) bad = fail(dst, strerror(errno));
         /* Good blocks are useful: keep an incomplete text, but not an incomplete .lgm file. */
-        if (bad && !o->dec) unlink(dst);
+        if (bad && !o->dec) {
+#ifdef _WIN32
+            chmod(dst, 0666);                              /* unlink refuses a read-only file */
+#endif
+            unlink(dst);
+        }
     }
     if (!bad && o->verbose) report(shown, &st, o->dec || o->test, o->verbose, now(CLOCK_MONOTONIC) - t, now(CLOCK_PROCESS_CPUTIME_ID) - c);
     bad = bad != 0;

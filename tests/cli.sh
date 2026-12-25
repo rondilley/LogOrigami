@@ -1,9 +1,11 @@
 #!/bin/sh
 # Tests of the installed behavior. They need only a POSIX shell and awk, and make their own data.
 # usage: LOGAMI=/path/to/logami tests/cli.sh
-L=${LOGAMI:-$(dirname "$0")/../logami}
+L=${LOGAMI:-}
+if [ -z "$L" ]; then L=$(dirname "$0")/../logami; "$L.exe" -V > /dev/null 2>&1 && L=$L.exe; fi    # Windows
 F=$(cd "$(dirname "$0")/format1" && pwd) || exit 2
 case $L in /*) ;; *) L=$PWD/$L ;; esac
+"$L" -V > /dev/null 2>&1 || { echo "cli.sh: $L does not operate on this system. Build it here first" >&2; exit 2; }
 T=$(mktemp -d) || exit 2
 trap 'rm -rf "$T"' EXIT
 cd "$T" || exit 2
@@ -47,9 +49,12 @@ is 2 "an unknown option" "$L" --nothing
 is 1 "text is not a logami file" "$L" -t keep
 cat log.lgm log.lgm > two; "$L" -dc two > o2; cat keep keep | cmp -s - o2; ok $? "two files end to end"
 
-ln -s keep s.lgm; cp keep s; cp keep keep2
-is 1 "-f does not write through a symbolic link" "$L" -f s
-cmp -s keep keep2; ok $? "the target of the link did not change"
+# On Windows, sh makes a copy and not a link without this variable. A link needs the developer mode or an administrator.
+if MSYS=winsymlinks:nativestrict ln -s keep s.lgm 2> /dev/null && [ -L s.lgm ]; then
+    cp keep s; cp keep keep2
+    is 1 "-f does not write through a symbolic link" "$L" -f s
+    cmp -s keep keep2; ok $? "the target of the link did not change"
+else echo "SKIPPED: this system cannot make a symbolic link"; fi
 
 s=$(wc -c < log.lgm)
 for at in 0 9 20 50 100 $((s / 2)) $((s - 10)); do

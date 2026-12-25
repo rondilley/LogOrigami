@@ -3,7 +3,7 @@
 # zstd is not in the profile, only in the total. usage: gprof.sh FILE ...
 cd "$(dirname "$0")/.." || exit 2
 [ $# -gt 0 ] || { echo "usage: gprof.sh FILE ..." >&2; exit 2; }
-P=$PWD/build/logami-prof
+P=$PWD/${B:-build/$(sh tests/system.sh)}/logami-prof
 T=$(mktemp -d) || exit 2
 trap 'rm -rf "$T"' EXIT
 for m in compress decompress; do

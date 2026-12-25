@@ -5,6 +5,9 @@
 /* logami: template log compressor. Internal interfaces. Format: docs/FORMAT.md */
 #ifndef LGM_H
 #define LGM_H
+#if defined(_WIN32) && !defined(_FILE_OFFSET_BITS)
+#define _FILE_OFFSET_BITS 64      /* files of 2 GB and more. All files include lgm.h first. */
+#endif
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>

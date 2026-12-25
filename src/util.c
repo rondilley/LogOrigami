@@ -5,8 +5,12 @@
 /* Memory, checksum, character classes, and conversion of numbers and addresses to text. */
 #include "lgm.h"
 #include <stdlib.h>
+#ifdef _WIN32
+#include "win.h"
+#else
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 #ifdef __APPLE__
 #include <sys/random.h>
 #endif

@@ -3,7 +3,7 @@
 #
 # usage: system_bench.sh [-l LOGAMI] [-o DIR] [-n RUNS] [-s MB] [-t MB] [-a] [-m TEXT] [LOG ...]
 #        system_bench.sh -c [FILE.csv ...]     one table with the results of all systems, on stdout
-#   -l LOGAMI  the program (default: ./logami or build/logami of this source tree)
+#   -l LOGAMI  the program (default: ./logami or build/SYSTEM/logami of this source tree)
 #   -o DIR     directory for the results (default: docs/benchmarks)
 #   -n RUNS    smallest number of measured runs; the result is the median (default 5)
 #   -s MB      size of the synthetic log for one thread (default 128)
@@ -15,6 +15,7 @@
 # Results: NAME.md (report) and NAME.csv (all values). NAME has the system, the CPU, and the time.
 # The report has no host name, user name, address, or serial number.
 # It needs a POSIX shell, awk, and a C compiler. zstd, xz, and gzip are optional.
+# On Windows, use the MSYS2 UCRT64 shell.
 # Exit code: 0 = correct, 1 = a test failed (the report shows which one), 2 = cannot start.
 set -u
 export LC_ALL=C
@@ -55,13 +56,17 @@ if [ $COMPARE = 1 ]; then
         }' "$@"
 fi
 
+# The programs that end with .exe are native Windows programs. "tool" measures them with Windows functions.
+EXE=''
+case $(uname -s) in MINGW*|MSYS*) EXE=.exe ;; esac
 number "$RUNS" -n 99; number "$ONE" -s 99999; number "$MANY" -t 99999
 if [ -z "$LOGAMI" ]; then
-    for f in "$ROOT/logami" "$ROOT/build/logami"; do [ -x "$f" ] && { LOGAMI=$f; break; }; done
+    for f in "$ROOT/logami$EXE" "$ROOT/build/$(sh "$ROOT/tests/system.sh")/logami$EXE"; do "$f" -V > /dev/null 2>&1 && { LOGAMI=$f; break; }; done
 fi
 case $LOGAMI in '') die "no logami program: build it first, or use -l" ;; /*) ;; *) LOGAMI=$PWD/$LOGAMI ;; esac
-[ -x "$LOGAMI" ] || die "cannot run $LOGAMI"
 for f in "$@"; do [ -r "$f" ] && [ -s "$f" ] || die "cannot read $f, or it is empty"; done
+[ -z "$EXE" ] || LOGAMI=${LOGAMI%.exe}.exe
+"$LOGAMI" -V > /dev/null 2>&1 || die "$LOGAMI does not operate on this system ($(uname -s) $(uname -m)). Build it here first"
 mkdir -p "$OUT" || exit 2
 OUT=$(cd "$OUT" && pwd) || exit 2
 T=$(mktemp -d "${TMPDIR:-/tmp}/logami-bench.XXXXXX") || exit 2
@@ -79,7 +84,7 @@ rd() { [ -r "$1" ] && cat "$1" 2>/dev/null; }
 mib() { awk -v b="${1:-0}" 'BEGIN { if (b > 0) printf "%.0f MiB", b / 1048576 }'; }
 kib() { awk -v b="${1:-0}" 'BEGIN { if (b > 0) printf "%.0f KiB", b / 1024 }'; }
 SYS=$(uname -s) ARCH=$(uname -m) KERNEL=$(uname -r)
-os='' cpu='' phys='' logical='' freq='' ram='' l1='' l2='' l3='' feat='' virt='' power='' gov='' huge=''
+os='' cpu='' phys='' logical='' page='' freq='' ram='' l1='' l2='' l3='' feat='' virt='' power='' gov='' huge=''
 logical=$(getconf _NPROCESSORS_ONLN 2>/dev/null || getconf NPROCESSORS_ONLN 2>/dev/null)
 case $SYS in
 Linux)
@@ -103,6 +108,15 @@ Linux)
         [ "$(rd "$f")" = Mains ] && { [ "$(rd "${f%type}online")" = 1 ] && power=mains || power=battery; }
     done
     [ -e /.dockerenv ] || [ -e /run/.containerenv ] && virt="${virt:+$virt, }container" ;;
+MINGW*|MSYS*)
+    "$T/tool" system | tr -d '\r' > "$T/system" || die "cannot read the system data. Use the MSYS2 UCRT64 shell and its compiler"
+    si() { sed -n "s/^$1=//p" "$T/system"; }
+    SYS=Windows KERNEL="build $(si build)" os=$(si os) cpu=$(si cpu) phys=$(si cores) logical=$(si logical)
+    freq=$(si mhz) freq=${freq:+$freq MHz (nominal)} ram=$(mib "$(si ram)") page=$(si page) feat=$(si feat) power=$(si power)
+    l1=$(kib "$(si l1)") l2=$(kib "$(si l2)") l3=$(kib "$(si l3)")
+    gov=$(powercfg.exe -getactivescheme 2>/dev/null | tr -d '\r' | sed -n 's/.*(\(.*\)).*/\1/p')
+    # The hypervisor bit is also set on a computer that uses Hyper-V or the security functions of Windows.
+    [ "$(si hypervisor)" = 1 ] && case $(si model) in *[Vv]irtual*|*VMware*|*KVM*|*QEMU*|*HVM*) virt='virtual machine' ;; *) virt='no, but a hypervisor is active' ;; esac ;;
 Darwin)
     os="$(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
     cpu=$(sc machdep.cpu.brand_string) phys=$(sc hw.physicalcpu) logical=$(sc hw.logicalcpu) ram=$(mib "$(sc hw.memsize)")
@@ -115,7 +129,15 @@ Darwin)
     [ "$(sc hw.optional.arm64)" = 1 ] && feat='asimd'
     [ "$(sc sysctl.proc_translated)" = 1 ] && virt="${virt:+$virt, }Rosetta"
     case $(pmset -g batt 2>/dev/null) in *'AC Power'*) power=mains ;; *'Battery Power'*) power=battery ;; esac ;;
-*)
+OpenBSD)
+    os="OpenBSD $KERNEL" cpu=$(sc hw.model) logical=$(sc hw.ncpuonline) ram=$(mib "$(sc hw.physmem)")
+    f=$(sc hw.cpuspeed); [ -n "$f" ] && freq="$f MHz (now)"
+    [ "$(sc hw.smt)" = 0 ] && feat='SMT is off'
+    case $(sc hw.sensors.acpiac0.indicator0) in On*) power=mains ;; Off*) power=battery ;; esac ;;
+NetBSD)
+    os="NetBSD $KERNEL" cpu=$(sc machdep.cpu_brand || sc hw.model) logical=$(sc hw.ncpuonline) ram=$(mib "$(sc hw.physmem64)")
+    f=$(sc machdep.cpu.frequency.current || sc machdep.est.frequency.current); [ -n "$f" ] && freq="$f MHz (now)" ;;
+*)                                                         # FreeBSD, DragonFly, and others
     os="$SYS $KERNEL"
     [ "$SYS" = FreeBSD ] && os="FreeBSD $(freebsd-version 2>/dev/null || echo "$KERNEL")"
     cpu=$(sc hw.model) logical=${logical:-$(sc hw.ncpu)} phys=$(sc kern.smp.cores)
@@ -127,7 +149,7 @@ esac
 clean() { printf '%s' "$1" | tr ',|\t\n' '    ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 os=$(clean "${os:-$SYS $KERNEL}") cpu=$(clean "${cpu:-$ARCH}") NOTE=$(clean "$NOTE")
 logical=${logical:-1}
-load() { uptime | sed 's/.*load average[s]*: *//; s/,/ /g' | awk '{ print $1 }'; }
+load() { if [ -n "$EXE" ]; then "$T/tool" load; return; fi; uptime | sed 's/.*load average[s]*: *//; s/,/ /g' | awk '{ print $1 }'; }
 # The load value is an average of one minute: after "make", it is high for a short time.
 i=0
 busy() { awk -v a="$1" -v n="$logical" 'BEGIN { exit !(a + 0 > (n > 12 ? n / 16 : 0.7)) }'; }
@@ -136,7 +158,7 @@ while busy "$(load)" && [ $i -lt 24 ]; do
     sleep 5; i=$((i + 1))
 done
 load0=$(load)
-ver() { "$@" 2>&1 | sed -n 1p; }
+ver() { "$@" 2>&1 | tr -d '\r' | sed -n 1p; }
 have() { command -v "$1" > /dev/null 2>&1; }
 version=$(ver "$LOGAMI" -V)
 stamp=$(date -u +%Y%m%d-%H%M)
@@ -212,13 +234,13 @@ row() { [ -n "$2" ] && echo "| $1 | $(clean "$2") |"; }
     row 'CPU' "$cpu"; row 'CPU cores' "${phys:-not known}"; row 'CPU threads' "$logical"
     row 'Maximum CPU frequency' "$freq"; row 'CPU frequency control' "$gov"; row 'CPU functions' "$feat"
     row 'L1 data cache' "$l1"; row 'L2 cache' "$l2"; row 'L3 cache' "$l3"
-    row 'Memory' "$ram"; row 'Memory page size' "$(getconf PAGESIZE 2>/dev/null) bytes"; row 'Large memory pages' "$huge"
+    row 'Memory' "$ram"; row 'Memory page size' "${page:-$(getconf PAGESIZE 2>/dev/null)} bytes"; row 'Large memory pages' "$huge"
     row 'Virtual machine or container' "$virt"; row 'Power supply' "$power"
     row 'CPU load before and after' "$load0 and $load1"
     printf '\n## Programs\n\n| Item | Value |\n|---|---|\n'
     row logami "$version"; row 'logami program file' "$(wc -c < "$LOGAMI" | tr -d ' ') bytes"
-    row 'C compiler on this system' "$(ver "$CC" --version)"
-    [ -r "$ROOT/Makefile" ] && [ "$LOGAMI" = "$ROOT/logami" ] && row 'Compiler flags' "$(sed -n 's/^CFLAGS = //p' "$ROOT/Makefile") $(sed -n 's/^LTO_CFLAGS = //p' "$ROOT/Makefile")"
+    row 'C compiler on this system' "$(ver $CC --version)"
+    [ -r "$ROOT/Makefile" ] && [ "$LOGAMI" = "$ROOT/logami$EXE" ] && row 'Compiler flags' "$(sed -n 's/^CFLAGS = //p' "$ROOT/Makefile") $(sed -n 's/^LTO_CFLAGS = //p' "$ROOT/Makefile")"
     have zstd && row zstd "$(ver zstd --version)"
     [ $ALL = 1 ] && have xz && row xz "$(ver xz --version)"
     [ $ALL = 1 ] && have gzip && row gzip "$(ver gzip --version)"

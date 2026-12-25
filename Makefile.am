@@ -9,10 +9,19 @@ dist_doc_DATA = README.md docs/FORMAT.md
 AM_CFLAGS = -std=gnu11 -pthread $(EXTRA_CFLAGS)
 WARN = -Wall -Wextra -Wshadow -Wstrict-prototypes -Wpointer-arith
 
-logami_SOURCES = src/main.c src/enc.c src/dec.c src/file.c src/lex.c src/lgtime.c src/tset.c src/util.c src/lgm.h
+logami_SOURCES = src/main.c src/enc.c src/dec.c src/file.c src/lex.c src/lgtime.c src/tset.c src/util.c src/lgm.h src/win.c src/win.h
 logami_CFLAGS = $(AM_CFLAGS) $(WARN) $(LTO_CFLAGS)
 logami_LDFLAGS = $(HARDEN_LDFLAGS)
 logami_LDADD = libzstd.a
+if WINDOWS
+# One program file without DLLs of the compiler. The manifest selects UTF-8 for file names.
+logami_LDFLAGS += -static
+logami_LDADD += src/logami-res.o
+logami_DEPENDENCIES = libzstd.a src/logami-res.o
+endif
+src/logami-res.o: src/logami.rc src/logami.manifest
+	$(AM_V_GEN)$(MKDIR_P) src && $(WINDRES) -I $(srcdir)/src -o $@ $(srcdir)/src/logami.rc
+CLEANFILES = src/logami-res.o
 
 libzstd_a_CPPFLAGS = -DXXH_NAMESPACE=ZSTD_
 libzstd_a_CFLAGS = $(AM_CFLAGS)
@@ -83,22 +92,33 @@ libzstd_a_SOURCES = \
   third_party/zstd/zstd.h
 
 TESTS = tests/cli.sh
-AM_TESTS_ENVIRONMENT = LOGAMI='$(abs_builddir)/logami'; export LOGAMI;
+AM_TESTS_ENVIRONMENT = LOGAMI='$(abs_builddir)/logami$(EXEEXT)'; export LOGAMI;
 FORMAT1 = tests/format1/related_columns.lgm tests/format1/related_ipv6.lgm tests/format1/level1.lgm tests/format1/plain.lgm \
   tests/format1/encodings1.lgm tests/format1/encodings2.lgm tests/format1/encodings3.lgm tests/format1/two_files.lgm
-EXTRA_DIST = bootstrap m4/version.m4 LICENSE README.md TODO maint.mk logami.1.in \
-  third_party/zstd/LICENSE third_party/zstd/ORIGIN tests/cli.sh tests/check.sh tests/valgrind.sh tests/gprof.sh \
+EXTRA_DIST = bootstrap m4/version.m4 LICENSE README.md TODO maint.mk logami.1.in src/logami.rc src/logami.manifest \
+  third_party/zstd/LICENSE third_party/zstd/ORIGIN tests/system.sh tests/cli.sh tests/check.sh tests/valgrind.sh tests/gprof.sh \
   tests/fuzz/roundtrip.c tests/fuzz/decode.c tests/bench/bench.py tests/bench/stages.c tests/bench/system_bench.sh tests/bench/bench_tool.c docs/benchmarks/README.md \
   tests/format1/cksum $(FORMAT1) \
   tests/corpus/make_corpus.sh tests/corpus/edge_cases.py
 
+# The tree can move to a different system, for example in a copy or on a network disk. Then configure starts
+# again, with the same options. The targets below and "make all" continue in a new make with the new Makefile.
+BUILT_SOURCES = check-system
+DISTCLEANFILES = config.system
+check-system:
+	@now=`sh $(srcdir)/tests/system.sh`; if test "$$now" != "$(BUILD_SYSTEM)"; then \
+	  echo "This tree was configured for $(BUILD_SYSTEM). It is now configured for $$now."; \
+	  args=`sh ./config.status --config` && eval "sh $(srcdir)/configure $$args"; fi
+
 # Measures logami on this computer. Example: make benchmark BENCH_ARGS='-m "laptop on battery"'
 BENCH_DIR = docs/benchmarks
-benchmark: logami
+benchmark: check-system
+	@$(MAKE) $(AM_MAKEFLAGS) benchmark-run
+benchmark-run: logami$(EXEEXT)
 	$(MKDIR_P) $(BENCH_DIR)
-	$(srcdir)/tests/bench/system_bench.sh -l $(abs_builddir)/logami -o $(BENCH_DIR) $(BENCH_ARGS)
+	CC='$(CC)' sh $(srcdir)/tests/bench/system_bench.sh -l $(abs_builddir)/logami$(EXEEXT) -o $(BENCH_DIR) $(BENCH_ARGS)
 
-# Analysis builds. They use build/ in the source tree. See maint.mk.
-check-full valgrind gprof fuzz:
-	cd $(srcdir) && $(MAKE) -f maint.mk $@
-.PHONY: benchmark check-full valgrind gprof fuzz
+# Analysis builds. They use build/SYSTEM in the source tree. See maint.mk.
+check-full valgrind gprof fuzz: check-system
+	cd $(srcdir) && $(GMAKE) -f maint.mk $@
+.PHONY: benchmark benchmark-run check-system check-full valgrind gprof fuzz
