@@ -1,4 +1,4 @@
-2026-12-25  Ron Dilley  <ron.dilley@uberadmin.com>
+2026-12-25  Ron Dilley  <ron@rondilley.com>
 
 	* First version of the encoder and the decoder.
 	* Added the autotools build, the manual page, and the bash completion.

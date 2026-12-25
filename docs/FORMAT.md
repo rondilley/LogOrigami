@@ -1,5 +1,9 @@
 # The logami file format
 
+<p align="center">
+  <img src="images/LogOrigami_Logo_Text.jpeg" alt="LogOrigami logo, with the text: Lossless log compressor" width="480">
+</p>
+
 **Version:** 1. This version does not change. If a subsequent version of logami changes the format, it uses a higher version number, and it must continue to read version 1. A decoder must refuse a version that it does not know.
 
 The files in `tests/format1/` are examples of version 1. The tests read them.

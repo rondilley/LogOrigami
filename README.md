@@ -1,6 +1,10 @@
 # logami
 
-by Ron Dilley <ron.dilley@uberadmin.com>
+<p align="center">
+  <img src="docs/images/LogOrigami_Logo_BW.jpeg" alt="LogOrigami logo: an origami bird with a wood log as its body" width="320">
+</p>
+
+by Ron Dilley <ron@rondilley.com>
 
 logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C.
 

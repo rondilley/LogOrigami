@@ -1,7 +1,7 @@
 dnl Process this file with autoconf to produce a configure script
 m4_include([m4/version.m4])
 AC_PREREQ([2.69])
-AC_INIT([logami], VERSION_NUMBER, [ron.dilley@uberadmin.com], [logami])
+AC_INIT([logami], VERSION_NUMBER, [ron@rondilley.com], [logami])
 AC_CONFIG_SRCDIR([src/lgm.h])
 AC_CONFIG_AUX_DIR([config])
 AC_CONFIG_MACRO_DIR([m4])
