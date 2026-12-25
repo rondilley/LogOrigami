@@ -1,55 +1,78 @@
-# Prerequisites
-*.d
+# Private: never in the repository
+*.key.txt
+samples/
+.ai-reviews/
 
-# Object files
+# Claude Code: local state
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/projects/
+
+# Build output
+build/
 *.o
-*.ko
 *.obj
-*.elf
-
-# Linker output
-*.ilk
-*.map
-*.exp
-
-# Precompiled Headers
-*.gch
-*.pch
-
-# Libraries
-*.lib
 *.a
-*.la
+*.lib
 *.lo
-
-# Shared objects (inc. Windows DLLs)
-*.dll
-*.so
-*.so.*
-*.dylib
-
-# Executables
+*.la
+*.d
+.deps/
+.libs/
+.dirstamp
+/logami
+/logami.1
 *.exe
-*.out
-*.app
-*.i*86
-*.x86_64
-*.hex
-
-# Debug files
-*.dSYM/
-*.su
-*.idb
 *.pdb
+*.ilk
+*.dSYM/
+__pycache__/
 
-# Kernel Module Compile Results
-*.mod*
-*.cmd
-.tmp_versions/
-modules.order
-Module.symvers
-Mkfile.old
-dkms.conf
+# Tests, profiles, and crashes
+*.log
+*.trs
+gmon.out
+*.gcda
+*.gcno
+*.gcov
+/core
+/core.*
+vgcore.*
 
-# debug information files
-*.dwo
+# Release archives and the make distcheck tree
+/logami-[0-9]*/
+/logami-*.tar.*
+/logami-*.zip
+
+# autotools output
+Makefile
+Makefile.in
+/aclocal.m4
+/autom4te.cache/
+/config/
+/config.cache
+/config.h
+/config.h.in
+/config.log
+/config.lt
+/config.status
+/configure
+/configure.lineno
+/configure.scan
+/confdefs.h
+/conftest*
+/stamp-h*
+/libtool
+/m4/libtool.m4
+/m4/lt*.m4
+/INSTALL
+
+# Editor, backup, and system files (*~ includes configure~)
+*~
+*.bak
+*.orig
+*.rej
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

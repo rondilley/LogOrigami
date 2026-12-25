@@ -1,0 +1,153 @@
+.\" logami manual page
+.TH LOGAMI 1 "December 2026" "logami @VERSION@" "User Commands"
+.SH NAME
+logami \- lossless compressor for log files
+.SH SYNOPSIS
+.B logami
+.RB [ \-cdfktv ]
+.RB [ \-1 " .. " \-9 ]
+.RB [ \-T
+.IR N ]
+.RB [ \-o
+.IR FILE ]
+.RI [ FILE " ...]"
+.SH DESCRIPTION
+.B logami
+compresses text logs.
+It finds the constant text of each line (the template) one time.
+Then it stores times, numbers, and addresses as integers, in columns.
+Last, it compresses the columns with zstd, which is part of the program.
+.PP
+The decompressed file has the same bytes as the source.
+Each block has a checksum of its source text.
+If the decompressed text does not agree with it,
+.B logami
+stops with an error.
+.PP
+.B logami
+writes each
+.I FILE
+to
+.IR FILE .lgm
+and keeps the source file.
+If there is no
+.IR FILE ,
+or if
+.I FILE
+is
+.BR \- ,
+it reads the standard input and writes to the standard output.
+It does not write compressed data to a terminal.
+.SH OPTIONS
+.TP
+.BR \-d ", " \-\-decompress
+Decompress. The name of each file must end with
+.BR .lgm ,
+unless you use
+.B \-c
+or
+.BR \-o .
+.TP
+.BR \-t ", " \-\-test
+Do a test of compressed files. This writes no data.
+.TP
+.B \-\-recover
+Decompress a file with damage. This writes all good blocks and shows which blocks are lost.
+Use it with
+.B \-t
+to see the result without output.
+The file must be on a disk, not in a pipe.
+This option uses one thread.
+.TP
+.BR \-c ", " \-\-stdout
+Write to the standard output.
+.TP
+.BR \-o ", " \-\-output " \fIFILE\fR"
+Write to
+.IR FILE .
+This option permits one source file only.
+.TP
+.BR \-f ", " \-\-force
+Write over files that exist.
+If
+.B logami
+makes the file name, it does not write through a symbolic link.
+.TP
+.BR \-k ", " \-\-keep
+Keep the source files. This is always so. The option is here because other compressors have it.
+.TP
+.BR \-1 " .. " \-9 ", " \-\-fast ", " \-\-best
+Compression level. 1 is the fastest and 9 is the smallest. The default is 3.
+.TP
+.BR \-T ", " \-\-threads " \fIN\fR"
+Number of threads, from 1 to 256. 0 uses all CPUs.
+The default is half of the CPUs, with a maximum of 8.
+Each thread uses approximately 50 MB of memory.
+The compressed file is the same for each number of threads.
+A file of less than 16 MB uses one thread.
+.TP
+.BR \-v ", " \-\-verbose
+Show the compression ratio, the speed, and the maximum memory on the standard error.
+If you use it two times during compression, it also shows the size of each data stream.
+.TP
+.B \-\-verify
+For debugging. During compression, decode each block in memory and compare it with the source.
+If there is a difference, stop with an error. This makes the compression slower.
+.TP
+.BR \-h ", " \-\-help
+Show a list of the options.
+.TP
+.BR \-V ", " \-\-version
+Show the version and the license.
+.SH EXIT STATUS
+.TP
+.B 0
+No errors.
+.TP
+.B 1
+An error occurred with one or more files, or
+.B \-\-recover
+did not get all the text. The program continues with the subsequent files.
+.TP
+.B 2
+The options are not correct.
+.SH EXAMPLES
+.TP
+Compress a log and show the results:
+.B logami \-v /var/log/syslog \-o syslog.lgm
+.TP
+Decompress to the standard output and find text:
+.B logami \-dc syslog.lgm | grep sshd
+.TP
+Compress the output of a different program:
+.B journalctl | logami > journal.lgm
+.TP
+Put two compressed files together:
+.B cat a.lgm b.lgm > ab.lgm
+.TP
+Get all good text from a file with damage:
+.B logami \-\-recover \-o good.log damaged.lgm
+.SH NOTES
+The file format is version 1. Each subsequent version of
+.B logami
+must read it.
+.PP
+The checksums find damage. They do not give protection against an attacker who changes the file.
+.PP
+If a file has damage,
+.B logami \-d
+writes the good blocks before the damage and then stops with an error.
+Use
+.B \-\-recover
+to get the good blocks after the damage also.
+A block contains 16 MB of source text or less.
+.SH BUGS
+Send reports to @PACKAGE_BUGREPORT@.
+.SH AUTHOR
+Ron Dilley
+.SH COPYRIGHT
+Copyright (c) 2026, Ron Dilley. License GPLv3+: GNU GPL version 3 or later.
+.SH SEE ALSO
+.BR gzip (1),
+.BR xz (1),
+.BR zstd (1)

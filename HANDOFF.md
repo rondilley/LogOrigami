@@ -1,0 +1,74 @@
+# Handoff: state of logami
+
+**Date:** 2026-12-25. **Status:** steps 1 to 4 of the plan and file format version 1 are complete. Step 5 (release) is open. The first handoff, from Windows to tars, is in `research/HANDOFF-windows.md`.
+
+## Read these first
+
+1. `README.md`: what logami does, and the measured results.
+2. `docs/FORMAT.md`: file format version 1.
+3. `docs/PLAN.md`: the design, the experiments, and the decisions.
+4. `tasks/todo.md`: the tasks that are done and open.
+
+## Rules from the owner
+
+- Only the owner writes to git. Do not write to git, and do not speak about it as a next step.
+- Write replies and project documents in ASD-STE100. Do a check with `ste_check.py`.
+- Do not include the lossless check (`--verify`) in speed tests. It is for debugging only.
+- Do not use slow time functions, and do not change time zones.
+- A field with only one value stays in the template as text.
+- Do not use the honeypi logs. Do not write a detector for BASE64 fields.
+- The private logs in `samples/` and the key files must not go to external services.
+- Give performance results in tables, with usual words.
+
+## The code
+
+| File | Contents |
+|---|---|
+| `src/lex.c` | One-pass state machine and fast paths |
+| `src/tset.c` | Table of the templates |
+| `src/lgtime.c` | Dates and times as integers |
+| `src/enc.c` | Encoder: columns, relations, references to other lines, dictionaries |
+| `src/dec.c` | Decoder of one block |
+| `src/file.c` | File input and output, threads, and `--recover` |
+| `src/main.c` | Command line |
+| `src/util.c`, `src/lgm.h` | Shared functions and definitions |
+
+Two rules apply to each change of the encoder:
+
+- The output must be the same for each number of threads.
+- The output must not change with the random seed of the hash tables.
+
+## Build and test
+
+| Command | Result |
+|---|---|
+| `make -s -f maint.mk -j16 all` | Development build, `build/logami` |
+| `make -f maint.mk check-full` | Lossless test of 52 files, also with sanitizers |
+| `tests/cli.sh` | 91 command line tests |
+| `make -f maint.mk fuzz` | Fuzz tests |
+| `make -f maint.mk valgrind` | Memory errors and leaks. valgrind must be on the system. |
+| `python3 tests/bench/bench.py --logami build/logami --levels 1,3,9 --gate` | Benchmark |
+| `./configure && make && make benchmark` | System data and benchmark of this computer, in `docs/benchmarks/`. It operates without the sample logs. |
+| `./configure && make distcheck` | Release archive |
+
+All of these passed for the version 1 code on 2026-12-25. Do not run other work at the same time as the benchmark.
+
+## Open work
+
+1. Tests on FreeBSD and macOS, with `make check` and `make benchmark`. Such computers are not available at this time. `system_bench.sh` ran on Linux only, with replacement system commands for the other two systems.
+2. Comparison of the state machine with a version that uses only a table.
+
+Possible work, only if the owner agrees:
+
+- Memory pages of 2 MB for small logs: 6% to 15% faster, 10 to 20 MB more memory.
+- A build with a profile: 1% to 12% faster.
+- Read only the blocks of a time range.
+- A second review by external AIs, for the code after the first review.
+
+## Known limits
+
+- One damaged block causes the loss of 16 MB of text or less.
+- If the dictionary copy also has damage, `--recover` refuses the subsequent blocks that use the missing entries.
+- `--recover` must have a file, not a pipe, and it uses one thread.
+- This version refuses `.lgm` files from the draft formats.
+- The five key files are in this folder. It is safer to move them.

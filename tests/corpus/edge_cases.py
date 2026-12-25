@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Writes small files that are difficult for a lossless log compressor.
+
+usage: edge_cases.py OUTDIR
+Each run gives the same bytes. The random data uses a constant seed.
+"""
+import random
+import sys
+from pathlib import Path
+
+BLOCK = 16 * 1024 * 1024
+TS = "2026-12-22T00:00:01-08:00 host "
+
+
+def lines(items, end="\n"):
+    return "".join(i + end for i in items).encode()
+
+
+def cases():
+    rng = random.Random(20261225)
+
+    # File shape
+    yield "empty", b""
+    yield "one_newline", b"\n"
+    yield "only_newlines", b"\n" * 5000
+    yield "one_byte", b"x"
+    yield "no_final_newline", b"Dec 22 00:00:01 host app[1]: start\nDec 22 00:00:02 host app[1]: stop"
+    yield "crlf", lines([f"Dec 22 00:00:{s:02d} host app[{s}]: ok" for s in range(60)], "\r\n")
+    yield "mixed_line_ends", b"a 1\r\na 2\na 3\r\n\ra 4\n\r\n\n"
+    yield "spaces_and_tabs", lines([" lead 1", "trail 1 ", "\ttab\t2\t", "two  spaces  3", " ", "\t"])
+
+    # Bytes
+    yield "nul_bytes", b"app 1\0 2\0\0 3\n\0\n\0\0\0\nend\0"
+    yield "all_bytes", bytes(range(256)) * 16
+    yield "high_bytes", "caf\u00e9 1 \u65e5\u672c 22\n".encode() + b"bad \xff\xfe 3 \xc3\n"
+    yield "random_binary", rng.randbytes(300000)
+
+    # Numbers
+    big = [0, 1, 9, 10, 2**31, 2**32 - 1, 2**32, 2**63 - 1, 2**63, 2**64 - 1, 2**64, 2**64 + 1, 10**19, 10**20, 10**40]
+    yield "integers", lines([f"n={v} -{v} +{v} {v}.{v}" for v in big])
+    yield "leading_zeros", lines([f"id={v:0{w}d} x" for w in range(1, 23) for v in (0, 1, 7, 42)])
+    yield "width_changes", lines([f"frac=0.{v:03d} n={v}" for v in range(1000)])
+    yield "hex", lines(["0x0", "0x00", "0xdeadbeef", "0xDEADBEEF", "0xDeadBeef", "deadbeef", "dead01", "DEAD01",
+                        "Dead01", "0x", "0xg1", "0x1g", "00ff", "ffffffffffffffff", "1ffffffffffffffff",
+                        "1e5", "12345678", "1234567a", "a1", "0X1F"])
+
+    # Addresses
+    yield "ipv4", lines(["0.0.0.0", "255.255.255.255", "256.1.1.1", "1.2.3", "1.2.3.4.5", "01.2.3.4", "1.2.3.04",
+                         "1.2.3.4x", "x1.2.3.4", "1.2.3.4:80", "1.2.3.4/24", "1..2.3", "1.2.3.", "1.2.3.4."])
+    yield "ipv6", lines(["::", "::1", "1::", "fe80::1051:c539:a9d1:eb96", "FE80::1", "fe80:0:0:0:0:0:0:1",
+                         "2001:db8:0:1:1:1:1:1", "2001:0db8::1", "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7:8:9", "1::2::3",
+                         "::ffff:1.2.3.4", "fe80::1%eth0", "[::1]:80", "2001:db8::1:0:0:1", "2001:db8:0:0:1::1",
+                         ":::", "12345::1", "1:2:3:4:5:6:7::"])
+    yield "mac", lines(["00:30:18:cb:55:74", "00:30:18:CB:55:74", "00:30:18:cB:55:74", "00-30-18-cb-55-74",
+                        "00:30:18-cb:55:74", "00:30:18:cb:55", "00:30:18:cb:55:74:00", "0:30:18:cb:55:74",
+                        "0030.18cb.5574"])
+
+    # Time and date
+    yield "dates_syslog", lines([d + " host app: x" for d in (
+        "Dec 31 23:59:59", "Jan  1 00:00:00", "Feb 28 23:59:59", "Feb 29 00:00:00", "Feb 30 00:00:00",
+        "Jan 01 00:00:00", "Jan 1 00:00:00", "Jan  0 00:00:00", "Jan 32 00:00:00", "Jun 30 23:59:60",
+        "Dec  9 24:00:00", "Dec  9 9:00:00", "dec  9 09:00:00", "DEC  9 09:00:00", "Dex  9 09:00:00",
+        "Dec  9 09:00:00.1", "Dec  9 09:00:00.123456789", "Dec  9 09:00:00.1234567890", "Dec  9 09:00:0")])
+    yield "dates_iso", lines([d + " host app: x" for d in (
+        "2026-12-22T00:00:01-08:00", "2026-12-22T00:00:01Z", "2026-12-22T00:00:01z", "2026-12-22t00:00:01Z",
+        "2026-12-22 00:00:01", "2026-12-22T00:00:01.5Z", "2026-12-22T00:00:01.000000-08:00",
+        "2026-12-22T00:00:01,123", "2026-12-22T00:00:01+0530", "2026-12-22T00:00:01-00:00",
+        "2026-12-22T00:00:01+00:00", "2026-12-22T00:00:01+14:60", "2026-12-22T00:00:01+99:99",
+        "2026-13-01T00:00:00Z", "2026-02-29T00:00:00Z", "2024-02-29T00:00:00Z", "0000-01-01T00:00:00Z",
+        "0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "2026-12-22T00:00", "2026-12-22", "00:00:01")])
+    yield "dates_web", lines(["[Sun Dec 04 04:47:44 2005] [error] x", "[Mon Dec 04 04:47:44 2005] wrong weekday",
+                              "[Sun Dec  4 04:47:44 2005] x", '1.2.3.4 - - [04/Dec/2005:04:47:44 -0800] "GET /"',
+                              '1.2.3.4 - - [31/Feb/2005:04:47:44 -0800] "GET /"'])
+    yield "time_goes_back", lines([f"2026-12-22T{h:02d}:{m:02d}:00-08:00 host app: tick"
+                                   for h, m in ((9, 0), (8, 59), (23, 59), (0, 0), (12, 30))])
+    yield "dst_change", lines(["2026-11-01T01:59:59-07:00 host app: x", "2026-11-01T01:00:00-08:00 host app: x",
+                               "2026-03-08T01:59:59-08:00 host app: x", "2026-03-08T03:00:00-07:00 host app: x"])
+    yield "year_rollover", lines([f"{d} host app[7]: x" for d in ("Dec 31 23:59:58", "Dec 31 23:59:59",
+                                                                "Jan  1 00:00:00", "Feb 29 12:00:00",
+                                                                "Dec 31 23:59:59", "Jan  1 00:00:00")])
+    yield "date_differs_from_header", lines([
+        f"{TS}date=2026-12-21 time=23:59:59 x=1", f"{TS}date=2026-12-22 time=00:00:01 x=2",
+        f"{TS}date=1970-01-01 time=00:00:00 x=3", f"{TS}date=2026-12-32 time=25:00:00 x=4"])
+
+    # Templates and strings
+    yield "format_characters", lines([TS + s for s in ("%s %d %%", "%s 1", "\\n 2", "{} 3", "\x01\x02\x08 4", "$1 `5`")])
+    yield "many_templates", lines([TS + "w" + "".join(rng.choices("abcdefghijklmnop", k=8)) + f" n={i}"
+                                   for i in range(100000)])
+    yield "many_strings", lines([TS + "msgid=" + "".join(rng.choices("0123456789abcdefghijklmnopqrstuvwxyz", k=20))
+                                 for _ in range(100000)])
+    yield "many_fields", lines([" ".join(str(i * k) for i in range(20000)) for k in (1, 2, 3)])
+    yield "long_word", ("x1" * 200000 + "\n").encode() + lines(["y2" * 5000] * 3)
+    yield "base64_words", lines([TS + "key=" + "".join(rng.choices(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", k=344)) + "==" for _ in range(200)])
+    yield "same_line", lines([TS + "app[12]: the same line 7"] * 50000)
+
+    # Block limits: one line longer than a block, and a line that ends at the limit
+    yield "line_longer_than_block", b"a 1\n" + b"0123456789abcdef " * (BLOCK // 17 + 1000) + b"\nb 2\n"
+    row = b"Dec 22 00:00:01 host app[12]: ok\n"
+    yield "ends_at_block_limit", row * (BLOCK // len(row)) + b"z" * (BLOCK % len(row) - 1) + b"\n" + row * 3
+
+    # Relations between columns: sessions with interleaved lines, a sum, line times in other units, fixed fields
+    rnd = random.Random(3)
+    rows, open_ids = [], []
+    for i in range(6000):
+        t = 1766361600 + i // 3
+        ts = f"Dec 22 {i // 3 // 3600:02d}:{i // 3 // 60 % 60:02d}:{i // 3 % 60:02d} host "
+        if len(open_ids) < 5 or rnd.random() < 0.5:
+            s = (rnd.randrange(1 << 48), rnd.randrange(100000), f"10.{rnd.randrange(4)}.7.{rnd.randrange(250)}", "u7" + "".join(rnd.choices("ghijk", k=9)), rnd.randrange(1 << 48))
+            open_ids.append(s)
+            rows.append(ts + f"smtpd[77]: {s[0]:012x} open pid {s[1]} from {s[2]} user {s[3]} mac {':'.join(f'{s[4]:012x}'[k:k + 2] for k in range(0, 12, 2))}")
+        else:
+            s = open_ids.pop(rnd.randrange(len(open_ids)))
+            rows.append(ts + f"smtpd[77]: {s[0]:012x} close pid {s[1]} from {s[2]} user {s[3]} mac {':'.join(f'{s[4]:012x}'[k:k + 2] for k in range(0, 12, 2))}")
+        if i % 3 == 0:
+            n = rnd.randrange(1 << 30)
+            rows.append(ts + f"disk: used {n} limit {n + 4096} uptime {t - 1700000000} ms {t * 1000 + rnd.randrange(1000)} ns {t * 10**9 + 5}")
+    yield "related_columns", lines(rows)
+    yield "related_columns_small", lines(rows[:60])
+
+    # IPv6 sessions: the same address is in lines with different templates.
+    rnd = random.Random(6)
+    rows, open_ids = [], []
+    for i in range(6000):
+        ts = f"2026-12-20T{i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d}+00:00 gw "
+        if len(open_ids) < 5 or (len(open_ids) < 20 and rnd.random() < 0.4):
+            open_ids.append((f"2001:db8:{rnd.randrange(1, 9)}::{rnd.randrange(1, 65536):x}:{rnd.randrange(1, 65536):x}", rnd.randrange(1024, 65536)))
+            rows.append(ts + f"sshd: accept from {open_ids[-1][0]} port {open_ids[-1][1]}")
+        elif rnd.random() < 0.5:
+            s = rnd.choice(open_ids)
+            rows.append(ts + f"fw: pass src={s[0]} dst=2001:db8:ffff::{rnd.randrange(1, 4)} spt={s[1]} len={rnd.randrange(40, 1500)}")
+        else:
+            s = open_ids.pop(rnd.randrange(len(open_ids)))
+            rows.append(ts + f"sshd: disconnect {s[0]} after {rnd.randrange(1, 9000)} s")
+    yield "related_ipv6", lines(rows)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    out = Path(sys.argv[1])
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        count = 0
+        for name, data in cases():
+            (out / f"{name}.log").write_bytes(data)
+            count += 1
+    except OSError as e:
+        sys.exit(f"ERROR: cannot write the edge cases: {e}")
+    print(f"{count} edge case files in {out}")
+
+
+if __name__ == "__main__":
+    main()

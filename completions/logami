@@ -1,0 +1,20 @@
+# bash completion for logami
+_logami() {
+    local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]} w dec=
+    COMPREPLY=()
+    case $prev in
+        -T|--threads) COMPREPLY=(0 1 2 4 8 16); return ;;
+        -o|--output) compopt -o filenames; mapfile -t COMPREPLY < <(compgen -f -- "$cur"); return ;;
+    esac
+    if [[ $cur == -* ]]; then
+        mapfile -t COMPREPLY < <(compgen -W '--decompress --test --recover --stdout --output --force --keep --fast --best --threads --verbose --verify --help --version' -- "$cur")
+        return
+    fi
+    for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
+        [[ $w == --decompress || $w == --recover || $w == --test || $w =~ ^-[a-zA-Z0-9]*[dt] ]] && dec=1
+    done
+    compopt -o filenames
+    if [[ $dec ]]; then mapfile -t COMPREPLY < <(compgen -f -X '!*.lgm' -- "$cur"; compgen -d -- "$cur")
+    else mapfile -t COMPREPLY < <(compgen -f -X '*.lgm' -- "$cur"); fi
+}
+complete -F _logami logami

@@ -1,0 +1,64 @@
+# Benchmarks on different systems
+
+Each system has two files in this directory:
+
+- `NAME.md`: the report, with the system data, the speeds, the memory use, and the checksums.
+- `NAME.csv`: all measured values.
+
+`NAME` contains the system, the CPU, and the time (UTC) of the test.
+
+## Make a report
+
+You must have a C compiler. zstd is optional, but it gives a comparison.
+
+```
+./configure
+make
+make benchmark
+```
+
+1. Stop other programs that use the CPU.
+2. Connect a laptop to its power supply.
+3. Do the commands above.
+
+To give options to the script, use `BENCH_ARGS`:
+
+```
+make benchmark BENCH_ARGS='-a -m "Raspberry Pi 5 with fan"'
+```
+
+| Option | Result |
+|---|---|
+| `-a` | Also measures `gzip -6`, `xz -6`, and `zstd -19` (slow) |
+| `-n RUNS` | Smallest number of measured runs. The default is 5. Short runs are repeated for 1 second. |
+| `-s MB` | Size of the log for one thread. The default is 128. |
+| `-t MB` | Size of the log for more threads. The default is 512. |
+| `-m TEXT` | Adds a remark to the report |
+| `-o DIR` | Writes the results to a different directory |
+| `LOG ...` | Also measures these logs |
+
+The temporary files use 900 MB of disk space with the default values. To use a different disk, set `TMPDIR`.
+
+## Compare the systems
+
+This command writes one table with all the results in this directory:
+
+```
+tests/bench/system_bench.sh -c
+```
+
+It gives a caution if two systems did not write the same compressed bytes. Compare only results with the same log size.
+
+## What the script does
+
+1. It collects the data of the hardware and the operating system.
+2. It runs the command line tests.
+3. It makes a synthetic log, which is the same on each system.
+4. It compresses and decompresses the log with each program, and compares the result with the source.
+5. It measures the speed and the memory, with one thread and then with more threads.
+
+The exit code is 0 if there are no failures of logami.
+
+The report does not contain the host name, user names, addresses, or serial numbers. It contains the file names of the logs that you give, but not their text.
+
+The synthetic log has more random values than most logs from computers in operation. Thus its speed and its ratio are lower than those in the primary `README.md`.

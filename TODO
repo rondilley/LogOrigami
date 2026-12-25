@@ -1,0 +1,10 @@
+logami TODO list
+================
+
+Short-term:
+-----------
+* Tests on FreeBSD and macOS
+
+Long-term:
+----------
+* Read only the blocks of a time range

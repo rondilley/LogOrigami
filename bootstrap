@@ -1,0 +1,5 @@
+#!/bin/sh
+# Makes the configure script. Necessary only for a source tree from the repository.
+cd "$(dirname "$0")" || exit 1
+mkdir -p config m4
+exec autoreconf -ifv

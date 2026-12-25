@@ -1,0 +1,21 @@
+# Line endings: LF in the repository and in the working tree, on UNIX and on
+# Windows. This has priority over core.autocrlf. Git changes CR+LF to LF when a
+# text file is added. sh, make, m4, and autoconf can fail with CR+LF.
+* text=auto eol=lf
+
+# Windows scripts must have CR+LF in the working tree.
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+
+# Test data: git must not change one byte. The tests compare checksums.
+*.lgm           binary
+*.log           -text
+
+# Other binary files
+*.gz            binary
+*.bz2           binary
+*.xz            binary
+*.zst           binary
+*.zip           binary
+*.png           binary
+*.pdf           binary

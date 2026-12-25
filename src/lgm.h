@@ -1,0 +1,247 @@
+/* logami: a lossless compressor for logs.
+   Copyright (c) 2026, Ron Dilley
+   SPDX-License-Identifier: GPL-3.0-or-later. See the file COPYING. */
+
+/* logami: template log compressor. Internal interfaces. Format: docs/FORMAT.md */
+#ifndef LGM_H
+#define LGM_H
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef uint64_t u64;
+typedef int64_t i64;
+
+#define likely(x) __builtin_expect(!!(x), 1)
+#define unlikely(x) __builtin_expect(!!(x), 0)
+
+#define LGM_VERSION 1
+#define FILE_HDR 48
+#define BLOCK_HDR 64
+#define DIR_ENT 12
+#define END_PAYLOAD 32
+
+#define BLOCK_DEFAULT (16u << 20)
+#define BLOCK_LIMIT (64u << 20)
+#define TMPL_LIMIT (1u << 24)     /* format limit */
+#define DICT_LIMIT (64u << 20)    /* format limit: see dict_cost */
+#define TMPL_DEFAULT (1u << 18)
+#define TMPL_FIELDS 4096
+#define TMPL_BYTES (1u << 20)
+#define THREADS_MAX 256
+#define PAD 64                    /* readable bytes after each input buffer */
+
+enum { B_LOG = 1, B_PLAIN, B_DICT, B_END };
+enum { S_TDEF, S_SLEN, S_SBYTES, S_TTAB, S_TID, S_TIME, S_ENC, S_SAME, S_INT, S_ADDR, S_HEX,
+       S_RANK, S_SREF, S_ILEN, S_IBYTES, S_RLEN, S_RBYTES, S_REL, S_LINK, NSTREAM };
+enum { F_LIT, F_DEC, F_DECW, F_HEXL, F_HEXU, F_IPV4, F_IPV6, F_MAC, F_STR, F_TIME, F_DATE, F_CLOCK, F_MAX };
+enum { E_CONST, E_PLAIN, E_DELTA, E_TABLE, E_SPLIT, E_INLINE, E_MAX };
+#define E_SAME 0x10
+enum { T_ALL, T_BITS, T_COLUMNS };           /* first byte of S_TIME */
+/* Bits 5 to 7 of a column encoding: the relation to other data. */
+enum { R_NONE, R_TIME, R_LINE, R_LINK, R_MAX };
+#define E_REL(r) ((r) << 5)
+
+/* ---- growable buffer ---- */
+typedef struct { u8 *p; size_t n, cap; } Buf;
+void die_oom(void) __attribute__((noreturn, cold));
+void *xrealloc(void *p, size_t n);
+void buf_grow(Buf *b, size_t add);
+void buf_free(Buf *b);
+static inline u8 *buf_room(Buf *b, size_t add) {
+    if (unlikely(b->cap - b->n < add)) buf_grow(b, add);
+    return b->p + b->n;
+}
+static inline void buf_put(Buf *b, const void *s, size_t n) {
+    if (n) { memcpy(buf_room(b, n), s, n); b->n += n; }
+}
+static inline u8 *put_vint(u8 *p, u64 v) {
+    while (v > 127) { *p++ = (u8)(v | 128); v >>= 7; }
+    *p++ = (u8)v;
+    return p;
+}
+static inline void buf_vint(Buf *b, u64 v) { u8 *p = buf_room(b, 10); b->n = (size_t)(put_vint(p, v) - b->p); }
+static inline unsigned vint_len(u64 v) { return (unsigned)(70 - __builtin_clzll(v | 1)) / 7; }
+static inline u64 zigzag(i64 v) { return ((u64)v << 1) ^ (u64)(v >> 63); }
+static inline i64 unzigzag(u64 v) { return (i64)((v >> 1) ^ (0 - (v & 1))); }
+
+static inline void st16(u8 *p, u16 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
+static inline void st32(u8 *p, u32 v) { st16(p, (u16)v); st16(p + 2, (u16)(v >> 16)); }
+static inline void st64(u8 *p, u64 v) { st32(p, (u32)v); st32(p + 4, (u32)(v >> 32)); }
+static inline u16 ld16(const u8 *p) { return (u16)(p[0] | p[1] << 8); }
+static inline u32 ld32(const u8 *p) { return ld16(p) | (u32)ld16(p + 2) << 16; }
+static inline u64 ld64(const u8 *p) { return ld32(p) | (u64)ld32(p + 4) << 32; }
+static inline u64 ne64(const void *p) { u64 v; memcpy(&v, p, 8); return v; }
+
+u64 checksum(const void *p, size_t n);            /* XXH64, seed 0 */
+/* In-memory tables only. The seed is random, so that text in a log cannot make many values collide.
+   No output depends on a hash. */
+extern u64 hash_seed;
+void hash_init(void);
+static inline u64 mix64(u64 x) { x = (x ^ hash_seed) * 0x9e3779b97f4a7c15ull; x ^= x >> 32; x *= 0xd6e8feb86659fd93ull; return x ^ x >> 32; }
+static inline u64 hash_bytes(const u8 *p, size_t n) {
+    u64 h = hash_seed ^ n * 0x9e3779b97f4a7c15ull;
+    for (; n >= 8; p += 8, n -= 8) { h = (h ^ ne64(p)) * 0xff51afd7ed558ccdull; h ^= h >> 32; }
+    if (n) { u64 v = 0; memcpy(&v, p, n); h = (h ^ v) * 0xff51afd7ed558ccdull; }
+    return h ^ h >> 29;
+}
+
+/* ---- character classes: bits 0-3 digit value or hex value, then the flags ---- */
+#define C_DIGIT 0x10
+#define C_WORD 0x20
+#define C_HEXL 0x40     /* 0-9 a-f */
+#define C_HEXU 0x80     /* 0-9 A-F */
+extern const u8 cclass[256];
+
+/* ---- time ---- */
+typedef struct { u8 layout, digits, fsep, zone; int zmin; } TimeFmt;
+typedef struct { TimeFmt f; u32 len, frac; i64 secs; } TimeVal;
+i64 day_number(int y, int m, int d);
+void day_civil(i64 days, int *y, int *m, int *d);
+#define DAY_MIN (-719162)   /* 0001-01-01 */
+#define DAY_MAX 2932896     /* 9999-12-31 */
+#define TIME_OK(s) ((s) >= (i64)DAY_MIN * 86400 && (s) < ((i64)DAY_MAX + 1) * 86400)
+/* Each returns 1 if the text at s has the form. s must have PAD readable bytes after its line. */
+int time_iso(const u8 *s, TimeVal *t, int *date_only);
+int time_month(const u8 *s, i64 near, TimeVal *t);
+int time_weekday(const u8 *s, TimeVal *t);
+int time_clf(const u8 *s, TimeVal *t);
+int time_clock(const u8 *s, u32 *secs);
+typedef struct { i64 day; int y, m, d; u8 iso[12]; } DayCache;
+u8 *time_render(u8 *o, const TimeFmt *f, i64 secs, u32 frac, DayCache *c);   /* secs must be in range */
+u8 *date_render(u8 *o, i64 day, DayCache *c);
+u8 *clock_render(u8 *o, u32 secs);
+
+/* ---- numbers and addresses ---- */
+u8 *dec_render(u8 *o, u64 v);
+u8 *decw_render(u8 *o, u64 v, unsigned w);
+u8 *hex_render(u8 *o, u64 v, unsigned w, int upper);
+u8 *ipv4_render(u8 *o, u32 v);
+u8 *ipv6_render(u8 *o, const u8 a[16]);
+u8 *mac_render(u8 *o, u64 v, u8 sep, int upper);
+unsigned ipv6_parse(const u8 *s, u8 a[16]);       /* text length, or 0 */
+extern const u64 pow10tab[20];
+
+/* ---- templates ---- */
+typedef struct {
+    u8 type, a, b, c;         /* DECW, HEX: a=width. MAC: a=sep b=case. TIME: a=layout b=digits c=fsep d=zone */
+    u8 d, is_0x, pad[2];
+    u32 len;                  /* literal: bytes. TIME: zone minutes (int) */
+    u32 off;                  /* literal: offset in Tset.def */
+    u32 key;                  /* literal: offset of this element in the lexer key */
+} Op;
+typedef struct {
+    u32 op, nop;              /* range in Tset.ops */
+    u32 nval, minlen;         /* columns plus line time; smallest text length */
+    u32 maxfix;               /* largest text length without STR fields */
+    int lt;                   /* value index of the line time, or -1 */
+    u32 def, deflen;          /* range in Tset.def */
+    u32 key, keylen;          /* encoder: range in Lex keys */
+    u32 guide;                /* encoder: 1 = the expected-template path is safe */
+    u32 hash;                 /* encoder: of the definition */
+} Tmpl;
+typedef struct {
+    Tmpl *t; u32 n, cap;
+    Op *ops; size_t nop, opcap;
+    Buf def;                  /* all definitions, end to end */
+} Tset;
+/* Parses one definition at p. Returns the bytes used, or 0 if it is not valid. */
+size_t tset_add(Tset *s, const u8 *p, size_t n);
+void tset_cut(Tset *s, u32 n);
+void tset_free(Tset *s);
+/* The size of the dictionary for its limit. It counts the tables also, so that a small file cannot
+   make a decoder use much memory. The constants are part of the format. */
+static inline u64 dict_cost(const Tset *s, u64 nstr, u64 str_bytes) {
+    return s->def.n + 24 * (u64)s->nop + 48 * (u64)s->n + str_bytes + 4 * nstr;
+}
+
+/* ---- lexer ---- */
+#define LINE_VALUES (2 * TMPL_FIELDS + 16)
+#define FP_HEADER 1u          /* start-of-line timestamp without the state machine */
+#define FP_SAMETIME 2u        /* reuse the timestamp of the line before */
+#define FP_TEMPLATE 4u        /* expected template */
+#define FP_ALL 7u
+typedef struct {
+    u8 *key; u32 klen;
+    u64 *val; u32 nval;       /* values of this line. The caller gives LINE_VALUES places. */
+    u32 nfield;
+    const u8 *num_end;        /* end of the last DEC or DECW field */
+    const u8 *block;
+    u8 *v6; u32 nv6, v6cap;   /* IPv6 addresses of the block, 16 bytes each */
+    i64 near;                 /* time of the line before: selects the year of layout 1 */
+    TimeVal lt; const u8 *lt_text;   /* FP_SAMETIME */
+    u32 *pos;                 /* guided parse: source offset of each op */
+    unsigned fast;
+} Lex;
+void lex_init(Lex *x, unsigned fast, u32 block);
+void lex_free(Lex *x);
+void lex_block(Lex *x, const u8 *block);
+/* Parses the line at p, which ends with '\n'. p[-1] must be readable. Returns its '\n', or NULL
+   for a line above the limits. */
+const u8 *lex_line(Lex *x, const u8 *p);
+/* Expected template. Returns the '\n' if the line has template t. If not, NULL: *resume is the
+   place where lex_resume continues, with the good part of the key and values kept. */
+const u8 *lex_guided(Lex *x, const Tset *s, const u8 *keys, const Tmpl *t, const u8 *p, const u8 *end, const u8 **resume);
+const u8 *lex_resume(Lex *x, const u8 *q);
+int tmpl_guidable(const Tmpl *t, const u8 *key);
+void key_to_def(const u8 *key, u32 n, Buf *def);
+
+/* ---- one block, decoder side ---- */
+typedef struct { const u8 *p, *e; } Cur;
+typedef struct {              /* the dictionary of the file */
+    Tset ts;
+    u32 *soff; u32 ns, scap;  /* soff[i]..soff[i+1] in sbytes */
+    Buf sbytes;
+    u32 max_tmpl, max_dict;
+} Dict;
+typedef struct {              /* the memory of one decoder thread */
+    Dict k;                   /* a copy of the structure, not of the data */
+    u64 *val; size_t valcap;
+    u32 *tid; size_t tidcap;
+    u32 *row; size_t rowcap;  /* line number of each row, for R_LINK */
+    u8 *cls; size_t clscap;   /* class of each column */
+    u64 *miss; size_t misscap;
+    void *loc; size_t loccap;
+    u8 *v6; size_t v6cap;
+    DayCache day;
+} Dec;
+extern const u8 stream_of[F_MAX];                  /* the stream with the values of each field type */
+/* Columns of the same class can have an R_LINK relation. The fraction of a time is F_DEC. */
+static inline u8 class_of(u8 ty) { return ty == F_IPV4 || ty == F_MAC || ty == F_IPV6 ? ty : stream_of[ty]; }
+static inline u32 addr_width(u8 ty) { return ty == F_IPV4 ? 4 : ty == F_MAC ? 6 : ty == F_IPV6 ? 16 : 0; }
+void dict_init(Dict *d, u32 max_tmpl, u32 max_dict);
+void dict_free(Dict *d);
+/* Gets the memory for the new entries in s. After this, dict_add does not move the data, so other threads
+   can read the old entries. Returns 0 if it must move the data for this and move is 0. */
+int dict_room(Dict *d, const Cur s[NSTREAM], int move);
+void dec_init(Dec *d);
+void dec_free(Dec *d);
+/* Return NULL, or the reason for the error. out needs raw + DEC_SLACK bytes. If cmp is not NULL,
+   dec_log compares the text with cmp in small parts, and out does not get the full text. */
+#define DEC_SLACK (TMPL_BYTES + TMPL_FIELDS * 64u + 64)
+const char *dict_add(Dict *d, const Cur s[NSTREAM]);
+const char *dec_log(Dec *d, const Cur s[NSTREAM], u32 lines, u32 raw, int no_nl, i64 first_time, u8 *out, const u8 *cmp);
+
+/* ---- files ---- */
+typedef struct {
+    u64 in, out, lines, raw_lines, blocks, plain_blocks, templates, strings, guided;
+    u64 sraw[NSTREAM], sz[NSTREAM], dict_copy;
+} Stats;
+typedef struct {
+    int level; u32 block; unsigned fast; u32 max_tmpl, max_dict;
+    int threads;              /* the output is the same for each number */
+    int verify;               /* debug: decode each LOG block and compare it with the source */
+    u64 test_seed;            /* not 0: random permitted encodings, for the tests */
+} EncOpt;
+void enc_defaults(EncOpt *o);
+/* Return 0, or -1 with a message in err. */
+int lgm_compress(FILE *in, FILE *out, const EncOpt *o, Stats *st, char err[256]);
+int lgm_decompress(FILE *in, FILE *out, int threads, Stats *st, char err[256]);   /* out NULL = test only */
+/* Writes all blocks that are good. in must be a file on disk. It shows the damage on stderr if name is not
+   NULL. Returns 1 if it did not get all the text. */
+int lgm_recover(FILE *in, FILE *out, const char *name, Stats *st, char err[256]);
+#endif

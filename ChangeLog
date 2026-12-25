@@ -1,0 +1,11 @@
+2026-12-25  Ron Dilley  <ron.dilley@uberadmin.com>
+
+	* First version of the encoder and the decoder.
+	* Added the autotools build, the manual page, and the bash completion.
+	* Added relations between columns, and fixed fields as template text.
+	* Added links between IPv6 columns.
+	* Added --recover for files with damage.
+	* Set the file format to version 1.
+	* Added threads for compression and decompression.
+	* Added "make benchmark", which writes a report of the system and the speeds.
+	* Added tests, fuzz programs, and builds for valgrind and gprof.

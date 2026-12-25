@@ -1,0 +1,28 @@
+#!/bin/sh
+# Memcheck: bad reads and writes, undefined values, leaks. Compress, decompress, and damaged input.
+# Edge cases below 1 MB, and the first 300 KB of each other log. usage: valgrind.sh [FILE ...]
+cd "$(dirname "$0")/.." || exit 2
+V=${VALGRIND:-valgrind}
+command -v ${V%% *} > /dev/null || { echo "valgrind is not installed" >&2; exit 2; }
+T=$(mktemp -d) && export T V || exit 2
+trap 'rm -rf "$T"' EXIT
+[ $# -gt 0 ] || set -- $(find samples -name '*.log')
+one='
+n=$(echo "$1" | tr / _); s=$T/$n; r=0
+if [ $(stat -c %s "$1") -lt 1000000 ]; then cp "$1" "$s"; else head -c 300000 "$1" > "$s"; fi
+v="$V -q --error-exitcode=99 --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all"
+$v build/logami -9 -c "$s" > "$s.z" 2> "$s.e1" || { r=1; cat "$s.e1"; }
+$v build/logami -dc "$s.z" 2> "$s.e2" | cmp -s - "$s" || r=1
+[ -s "$s.e2" ] && { r=1; cat "$s.e2"; }
+# Damage: one changed byte, and a file that stops early. An error message is correct, exit 99 is not.
+z=$(stat -c %s "$s.z")
+head -c $((z * 2 / 3)) "$s.z" > "$s.d1"
+{ head -c $((z / 2)) "$s.z"; printf "\377"; tail -c +$((z / 2 + 2)) "$s.z"; } > "$s.d2"
+for d in "$s.d1" "$s.d2"; do $v build/logami -t "$d" 2> "$s.e3"; [ $? = 99 ] && { r=1; cat "$s.e3"; }
+    $v build/logami --recover -t "$d" 2> "$s.e4"; [ $? = 99 ] && { r=1; cat "$s.e4"; }; done
+[ $r = 0 ] && echo ok >> "$T/count" || echo "ERROR: $1"
+rm -f "$s"*'
+printf '%s\0' "$@" | xargs -0 -n 1 -P 8 sh -c "$one" sh
+n=$(grep -c ok "$T/count")
+echo "valgrind: $n of $# files have no errors and no leaks"
+[ "$n" = $# ]
