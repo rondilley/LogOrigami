@@ -12,7 +12,7 @@ The files in `tests/format1/` are examples of version 1. The tests read them.
 4. All integers in the headers are little-endian. "u32" is an integer of 32 bits without a sign. "i64" is an integer of 64 bits with a sign.
 5. A **varint** contains 7 bits in each byte, with the low bits first. Bit 7 is 1 in each byte but the last. A varint has a maximum of 10 bytes and holds a maximum of 64 bits. The encoder writes the shortest form.
 6. A **signed varint** is a varint of `(v << 1) ^ (v >> 63)`. Thus 0, -1, 1, -2 become 0, 1, 2, 3.
-7. The checksum is XXH64 with seed 0. zstd includes its source, so logami has no other dependency. The checksum finds damage. It does not give protection against an attacker.
+7. The checksum is XXH64 with seed 0. `src/util.c` contains the function. The checksum finds damage. It does not give protection against an attacker.
 8. A reserved byte or flag is 0. The decoder refuses other values.
 
 ## File structure

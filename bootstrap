@@ -1,5 +1,81 @@
 #!/bin/sh
 # Makes the configure script. Necessary only for a source tree from the repository.
+# zstd: uses third_party/zstd if it is there, or the zstd library of the system. If there is
+# none, downloads the zstd source to third_party/zstd. The release archives contain that source.
+# usage: ./bootstrap [--bundled-zstd]    (always get third_party/zstd: necessary for make dist)
+VERSION=1.5.7
+SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+URL=https://github.com/facebook/zstd/releases/download/v$VERSION/zstd-$VERSION.tar.gz
+Z=third_party/zstd
+
 cd "$(dirname "$0")" || exit 1
+bundled=
+case ${1:-} in
+'') ;;
+--bundled-zstd) bundled=1 ;;
+*) echo "usage: ./bootstrap [--bundled-zstd]" >&2; exit 2 ;;
+esac
+have() { command -v "$1" > /dev/null 2>&1; }
+die() { echo "bootstrap: $*" >&2; exit 1; }
+
+# The same test as in configure.ac: compile and link a program with zstd 1.4.0 or later.
+system_zstd() {
+    cat > "$T/t.c" <<'C'
+#include <zstd.h>
+#include <zstd_errors.h>
+#if ZSTD_VERSION_NUMBER < 10400
+#error too old
+#endif
+int main(void) { return ZSTD_findFrameCompressedSize("", 0) == 0; }
+C
+    flags=${ZSTD_CPPFLAGS-$(pkg-config --cflags libzstd 2> /dev/null)}
+    libs=${ZSTD_LIBS-$(pkg-config --libs libzstd 2> /dev/null || echo -lzstd)}
+    for cc in "${CC:-cc}" gcc clang; do
+        # shellcheck disable=SC2086
+        $cc ${CPPFLAGS:-} $flags -o "$T/t" "$T/t.c" ${LDFLAGS:-} $libs > /dev/null 2>&1 && return 0
+    done
+    return 1
+}
+
+sha256() {
+    if have sha256sum; then sha256sum < "$1"
+    elif have shasum; then shasum -a 256 < "$1"
+    elif have sha256; then sha256 -q < "$1"
+    elif have openssl; then openssl dgst -sha256 -r < "$1"
+    else die "no program for SHA-256 (sha256sum, shasum, sha256, or openssl)"; fi | awk '{ print $1 }'
+}
+
+get_zstd() {
+    echo "bootstrap: downloading $URL"
+    a=$T/zstd.tar.gz
+    if have curl; then curl -fsSL --retry 2 -o "$a" "$URL"
+    elif have wget; then wget -q -O "$a" "$URL"
+    elif have fetch; then fetch -q -o "$a" "$URL"
+    else die "curl, wget, or fetch is necessary to download zstd"; fi ||
+        die "cannot download zstd. Install the zstd library with its header files, for example libzstd-dev"
+    sum=$(sha256 "$a")
+    [ "$sum" = "$SHA256" ] || die "the zstd archive has an incorrect SHA-256: $sum"
+    s=zstd-$VERSION
+    gzip -dc "$a" | (cd "$T" && tar xf - $s/LICENSE $s/lib/common $s/lib/compress $s/lib/decompress $s/lib/zstd.h $s/lib/zstd_errors.h) ||
+        die "cannot extract the zstd archive"
+    cat > "$T/ORIGIN" <<O
+zstd $VERSION, from the release archive zstd-$VERSION.tar.gz
+SHA-256 $SHA256
+Only lib/common, lib/compress, lib/decompress, zstd.h, zstd_errors.h, and LICENSE. No local changes.
+O
+    # zstd.h is last: it shows that the copy is complete.
+    mkdir -p $Z && cp -R "$T/$s/lib/common" "$T/$s/lib/compress" "$T/$s/lib/decompress" $Z/ &&
+        cp "$T/$s/LICENSE" "$T/ORIGIN" "$T/$s/lib/zstd_errors.h" $Z/ && cp "$T/$s/lib/zstd.h" $Z/ ||
+        die "cannot write $Z"
+    echo "bootstrap: zstd $VERSION is in $Z"
+}
+
+T=$(mktemp -d ./zstd-tmp.XXXXXX) || exit 1
+trap 'rm -rf "$T"' EXIT
+trap 'exit 1' HUP INT TERM
+if [ -f $Z/zstd.h ]; then echo "bootstrap: using the zstd source in $Z"
+elif [ -z "$bundled" ] && system_zstd; then echo "bootstrap: using the zstd library of the system"
+else get_zstd; fi
+
 mkdir -p config m4
-exec autoreconf -ifv
+autoreconf -ifv

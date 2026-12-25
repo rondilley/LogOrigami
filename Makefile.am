@@ -1,6 +1,5 @@
 ACLOCAL_AMFLAGS = -I m4
 bin_PROGRAMS = logami
-noinst_LIBRARIES = libzstd.a
 man_MANS = logami.1
 bashcompdir = $(datadir)/bash-completion/completions
 dist_bashcomp_DATA = completions/logami
@@ -10,14 +9,27 @@ AM_CFLAGS = -std=gnu11 -pthread $(EXTRA_CFLAGS)
 WARN = -Wall -Wextra -Wshadow -Wstrict-prototypes -Wpointer-arith
 
 logami_SOURCES = src/main.c src/enc.c src/dec.c src/file.c src/lex.c src/lgtime.c src/tset.c src/util.c src/lgm.h src/win.c src/win.h
+logami_CPPFLAGS = $(ZSTD_CPPFLAGS)
 logami_CFLAGS = $(AM_CFLAGS) $(WARN) $(LTO_CFLAGS)
 logami_LDFLAGS = $(HARDEN_LDFLAGS)
-logami_LDADD = libzstd.a
+# zstd: the source in third_party/zstd, or the library of the system. See bootstrap and configure.ac.
+logami_LDADD =
+logami_DEPENDENCIES =
+if BUNDLED_ZSTD
+noinst_LIBRARIES = libzstd.a
+logami_LDADD += libzstd.a
+logami_DEPENDENCIES += libzstd.a
+else
+logami_LDADD += $(ZSTD_LIBS)
+# These files are necessary only for a release archive.
+$(libzstd_a_SOURCES) third_party/zstd/LICENSE third_party/zstd/ORIGIN:
+	@echo "A release archive must contain third_party/zstd. Run ./bootstrap --bundled-zstd and ./configure first." >&2; exit 1
+endif
 if WINDOWS
 # One program file without DLLs of the compiler. The manifest selects UTF-8 for file names.
 logami_LDFLAGS += -static
 logami_LDADD += src/logami-res.o
-logami_DEPENDENCIES = libzstd.a src/logami-res.o
+logami_DEPENDENCIES += src/logami-res.o
 endif
 src/logami-res.o: src/logami.rc src/logami.manifest
 	$(AM_V_GEN)$(MKDIR_P) src && $(WINDRES) -I $(srcdir)/src -o $@ $(srcdir)/src/logami.rc

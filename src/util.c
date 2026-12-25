@@ -14,8 +14,6 @@
 #ifdef __APPLE__
 #include <sys/random.h>
 #endif
-#define XXH_NAMESPACE ZSTD_
-#include "../third_party/zstd/common/xxhash.h"
 
 void die_oom(void) { fputs("logami: not enough memory\n", stderr); exit(1); }
 
@@ -47,7 +45,40 @@ void buf_free(Buf *b) { free(b->p); memset(b, 0, sizeof *b); }
 u64 hash_seed;
 void hash_init(void) { if (!hash_seed && getentropy(&hash_seed, sizeof hash_seed)) hash_seed = (u64)(uintptr_t)&hash_seed; }
 
-u64 checksum(const void *p, size_t n) { return XXH64(p, n, 0); }
+/* XXH64 with seed 0. The zstd library of a system does not give this function to other programs. */
+#define P1 0x9E3779B185EBCA87u
+#define P2 0xC2B2AE3D27D4EB4Fu
+#define P3 0x165667B19E3779F9u
+#define P4 0x85EBCA77C2B2AE63u
+#define P5 0x27D4EB2F165667C5u
+static inline u64 rol(u64 v, int k) { return v << k | v >> (64 - k); }
+static inline u64 xround(u64 h, u64 v) { return rol(h + v * P2, 31) * P1; }
+static inline u64 xmerge(u64 h, u64 v) { return (h ^ xround(0, v)) * P1 + P4; }
+u64 checksum(const void *data, size_t n) {
+    const u8 *p = data;
+    u64 h = P5;
+    size_t k = n;
+    if (n >= 32) {
+        u64 a = P1 + P2, b = P2, c = 0, d = 0 - P1;
+        for (; k >= 32; k -= 32, p += 32) {
+            a = xround(a, ld64(p)); b = xround(b, ld64(p + 8)); c = xround(c, ld64(p + 16)); d = xround(d, ld64(p + 24));
+        }
+        h = rol(a, 1) + rol(b, 7) + rol(c, 12) + rol(d, 18);
+        h = xmerge(xmerge(xmerge(xmerge(h, a), b), c), d);
+    }
+    h += n;
+    for (; k >= 8; k -= 8, p += 8) h = rol(h ^ xround(0, ld64(p)), 27) * P1 + P4;
+    if (k >= 4) { h = rol(h ^ ld32(p) * P1, 23) * P2 + P3; k -= 4; p += 4; }
+    for (; k; k--, p++) h = rol(h ^ *p * P5, 11) * P1;
+    h = (h ^ h >> 33) * P2;
+    h = (h ^ h >> 29) * P3;
+    return h ^ h >> 32;
+}
+#undef P1
+#undef P2
+#undef P3
+#undef P4
+#undef P5
 
 #define DG(v) (C_DIGIT | C_WORD | C_HEXL | C_HEXU | (v))
 #define HL(v) (C_WORD | C_HEXL | (v))

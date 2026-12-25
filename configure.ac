@@ -18,8 +18,8 @@ AC_MSG_RESULT([$BUILD_SYSTEM])
 AC_SUBST([BUILD_SYSTEM])
 AC_CONFIG_COMMANDS([config.system], [
     old=`cat config.system 2>/dev/null`
-    if test "x$old" != "x$build_system" && test -f libzstd.a; then
-        AC_MSG_NOTICE([removing the compiled files of a different system])
+    if test "x$old" != "x$build_system" && { test -f libzstd.a || test -f src/logami-main.o || test -f src/logami-main.obj; }; then
+        AC_MSG_NOTICE([removing the compiled files of a different system or zstd])
         rm -f src/*.o src/*.obj third_party/zstd/*/*.o third_party/zstd/*/*.obj libzstd.a "logami$exeext"
         # The lists of header files have paths of the previous system. make must read them, so keep empty files.
         for f in src/.deps/*.Po third_party/zstd/*/.deps/*.Po; do
@@ -27,7 +27,7 @@ AC_CONFIG_COMMANDS([config.system], [
         done
     fi
     echo "$build_system" > config.system
-], [build_system='$BUILD_SYSTEM' exeext='$EXEEXT'])
+], [build_system='$BUILD_SYSTEM $zstd' exeext='$EXEEXT'])
 AC_PROG_CC
 AM_PROG_AS
 AM_PROG_AR
@@ -53,6 +53,42 @@ AS_IF([test "x$windows" = xyes], [
 ], [
     AC_CHECK_FUNCS([getentropy], [], [AC_MSG_ERROR([a necessary C library function is missing])])
 ])
+
+dnl zstd: the source in third_party/zstd, or the library of the system. bootstrap has the same test.
+AC_ARG_VAR([ZSTD_CPPFLAGS], [preprocessor flags for the zstd library of the system])
+AC_ARG_VAR([ZSTD_LIBS], [linker flags for the zstd library of the system])
+AC_ARG_WITH([system-zstd], [AS_HELP_STRING([--with-system-zstd],
+    [use the zstd library of the system (default: only if third_party/zstd is not there)])], [], [with_system_zstd=auto])
+AS_IF([test "x$with_system_zstd" = xauto],
+    [AS_IF([test -f "$srcdir/third_party/zstd/zstd.h"], [with_system_zstd=no], [with_system_zstd=yes])])
+AS_IF([test "x$with_system_zstd" = xno], [
+    AS_IF([test ! -f "$srcdir/third_party/zstd/zstd.h"],
+        [AC_MSG_ERROR([third_party/zstd is not there. Run ./bootstrap --bundled-zstd])])
+    zstd=bundled
+    ZSTD_CPPFLAGS='-I$(srcdir)/third_party/zstd'
+    ZSTD_LIBS=
+], [
+    zstd=system
+    AS_IF([test -z "${ZSTD_CPPFLAGS+x}"], [ZSTD_CPPFLAGS=`pkg-config --cflags libzstd 2>/dev/null`])
+    AS_IF([test -z "${ZSTD_LIBS+x}"], [ZSTD_LIBS=`pkg-config --libs libzstd 2>/dev/null || echo -lzstd`])
+    save_CPPFLAGS=$CPPFLAGS save_LIBS=$LIBS
+    CPPFLAGS="$CPPFLAGS $ZSTD_CPPFLAGS" LIBS="$ZSTD_LIBS $LIBS"
+    AC_MSG_CHECKING([for the zstd library, version 1.4.0 or later])
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <zstd.h>
+#include <zstd_errors.h>
+#if ZSTD_VERSION_NUMBER < 10400
+#error too old
+#endif]], [[return ZSTD_findFrameCompressedSize("", 0) == 0;]])], [AC_MSG_RESULT([yes])], [
+        AC_MSG_RESULT([no])
+        AC_MSG_ERROR([zstd is not available. Install the zstd library with its header files, or run ./bootstrap --bundled-zstd])])
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <zstd.h>
+#if ZSTD_VERSION_NUMBER != 10507
+#error different
+#endif]], [])], [], [
+        AC_MSG_WARN([the zstd library is not version 1.5.7. The .lgm files are correct, but their bytes can be different from those of other builds])])
+    CPPFLAGS=$save_CPPFLAGS LIBS=$save_LIBS
+])
+AM_CONDITIONAL([BUNDLED_ZSTD], [test "x$zstd" = xbundled])
 
 dnl TRY_CFLAG(FLAG, VARIABLE): adds the flag to the variable if the compiler and the linker accept it.
 AC_DEFUN([TRY_CFLAG], [

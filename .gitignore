@@ -44,6 +44,10 @@ vgcore.*
 /logami-*.tar.*
 /logami-*.zip
 
+# zstd source: bootstrap downloads it if the system has no zstd library
+/third_party/
+/zstd-tmp.*/
+
 # autotools output
 Makefile
 Makefile.in

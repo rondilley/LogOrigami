@@ -14,7 +14,7 @@
 #include "lgm.h"
 #include <pthread.h>
 #include <stdlib.h>
-#include "../third_party/zstd/zstd.h"
+#include <zstd.h>
 
 #define RAW_LINE UINT32_MAX
 

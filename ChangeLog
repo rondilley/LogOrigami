@@ -14,3 +14,6 @@
 	* configure: the default flags are now "-O3 -g". Before, the build used "-g -O2".
 	* configure: clear the header lists of the previous system after a copy of the tree.
 	* The synthetic log of "make benchmark" is the same with GCC and clang.
+	* bootstrap: use the zstd library of the system, or download the zstd source to third_party/zstd.
+	* configure: added --with-system-zstd.
+	* The XXH64 checksum is now in src/util.c.

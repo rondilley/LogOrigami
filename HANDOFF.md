@@ -53,9 +53,11 @@ Two rules apply to each change of the encoder:
 | `./configure && make && make benchmark` | System data and benchmark of this computer, in `docs/benchmarks/`. It operates without the sample logs. |
 | `./configure && make distcheck` | Release archive |
 
-All of these passed on Linux for the version 1 code on 2026-12-25. Do not run other work at the same time as the benchmark.
+All of these gave satisfactory results on Linux for the version 1 code on 2026-12-25. Do not run other work at the same time as the benchmark.
 
-On macOS with an Apple processor, `tests/cli.sh`, `check-full`, `make benchmark`, and `make distcheck` passed on the same date. The other targets have these limits:
+`third_party/zstd` is not in git. `./bootstrap` uses the zstd library of the system, or downloads the zstd source. `make dist` must have the source: run `./bootstrap --bundled-zstd` first.
+
+On macOS with an Apple processor, `tests/cli.sh`, `check-full`, `make benchmark`, and `make distcheck` gave satisfactory results on the same date. The other targets have these limits:
 
 - `fuzz` must have a clang with libFuzzer. The compiler from Apple does not have it.
 - `valgrind` and `gprof` are not available. `README.md` gives an alternative for leaks.

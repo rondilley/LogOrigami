@@ -60,6 +60,16 @@ sudo make install
 
 For a source tree from the repository, install autoconf and automake, then run `./bootstrap` first.
 
+The repository does not contain zstd. `./bootstrap` looks for it in this sequence:
+
+1. The source in `third_party/zstd`, if it is there.
+2. The zstd library of the system, version 1.4.0 or a subsequent version, with its header files.
+3. The zstd 1.5.7 source from GitHub. `./bootstrap` downloads it to `third_party/zstd` and makes sure that its SHA-256 is correct.
+
+To always use the source, run `./bootstrap --bundled-zstd`. This is necessary for `make dist`. The release archive contains the zstd source.
+
+If the zstd library is not version 1.5.7, the compressed files can have different bytes. All versions of logami can read them.
+
 The build finds the system and makes the program for it: `logami.exe` on Windows, and `logami` on Linux, BSD, and macOS. If you copy the tree to a different system, run `./bootstrap` and `./configure` again. `configure` removes the compiled files of the previous system. If the autotools versions are the same on the two systems, `make` starts `configure` for you.
 
 | Option of configure | Result |
@@ -67,6 +77,7 @@ The build finds the system and makes the program for it: `logami.exe` on Windows
 | `--prefix=DIR` | Installs below `DIR`. The default is `/usr/local`. |
 | `--enable-hardening` | Adds compiler and linker flags that help against attacks |
 | `--disable-lto` | Does not use link-time optimization |
+| `--with-system-zstd` | Uses the zstd library of the system, also if `third_party/zstd` is there |
 
 ### Windows
 
@@ -160,4 +171,4 @@ The file format is in `docs/FORMAT.md`.
 
 ## License
 
-GNU General Public License, version 3 or a subsequent version. Refer to the file `COPYING`. The directory `third_party/zstd` contains zstd, which has a BSD license.
+GNU General Public License, version 3 or a subsequent version. Refer to the file `COPYING`. logami uses zstd, which has a BSD license. In the release archive, zstd is in the directory `third_party/zstd`.

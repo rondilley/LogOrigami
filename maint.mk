@@ -9,6 +9,13 @@ STD = -std=gnu11 -pthread -D_GNU_SOURCE -DPACKAGE_VERSION='"$(VERSION)"'
 B := build/$(shell sh tests/system.sh)# one directory for each system
 export B
 Z = third_party/zstd
+# zstd: the source in third_party/zstd, or the library of the system
+ifneq (,$(wildcard $(Z)/zstd.h))
+STD += -I$(Z)
+else
+STD += $(shell pkg-config --cflags libzstd 2>/dev/null)
+ZLIB := $(shell pkg-config --libs libzstd 2>/dev/null || echo -lzstd)
+endif
 SRC = util lgtime tset lex enc dec file win
 # Windows with MinGW-w64: one program file without DLLs, and the manifest
 ifneq (,$(findstring mingw,$(shell $(CC) -dumpmachine 2>/dev/null)))
@@ -24,7 +31,7 @@ SAN = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-fr
 
 all: $(B)/logami$(EXE)
 $(B)/logami$(EXE): $(OBJ) $(B)/main.o $(ZOBJ) $(RES)
-	$(CC) -pthread $(CFLAGS) $(LTO) $(LDFLAGS) -o $@ $^
+	$(CC) -pthread $(CFLAGS) $(LTO) $(LDFLAGS) -o $@ $^ $(ZLIB)
 $(B)/%.o: src/%.c src/lgm.h src/win.h maint.mk m4/version.m4
 	@mkdir -p $(B)
 	$(CC) $(STD) $(WARN) $(CFLAGS) $(LTO) -c -o $@ $<
@@ -38,17 +45,17 @@ $(B)/logami-res.o: src/logami.rc src/logami.manifest
 
 # Sanitizer build and fuzz programs
 $(B)/logami-san: $(SRC:%=src/%.c) src/main.c src/lgm.h $(ZOBJ)
-	clang $(STD) $(WARN) $(SAN) -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ)
+	clang $(STD) $(WARN) $(SAN) -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ) $(ZLIB)
 $(B)/logami-tsan: $(SRC:%=src/%.c) src/main.c src/lgm.h $(ZOBJ)
-	clang $(STD) $(WARN) -O2 -g -fsanitize=thread -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ)
+	clang $(STD) $(WARN) -O2 -g -fsanitize=thread -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ) $(ZLIB)
 $(B)/fuzz-%: tests/fuzz/%.c $(SRC:%=src/%.c) src/lgm.h $(ZOBJ)
-	clang $(STD) $(WARN) $(SAN) -fsanitize=fuzzer -o $@ $< $(SRC:%=src/%.c) $(ZOBJ)
+	clang $(STD) $(WARN) $(SAN) -fsanitize=fuzzer -o $@ $< $(SRC:%=src/%.c) $(ZOBJ) $(ZLIB)
 
 # Analysis. make valgrind: memory errors and leaks. make gprof: time and calls for each function.
 VALGRIND ?= valgrind
 PROF_FILES ?= $(wildcard samples/private/daemon.log samples/private/tacacs.log samples/private/firewall.log samples/public/openssh.log)
 $(B)/logami-prof: $(SRC:%=src/%.c) src/main.c src/lgm.h $(ZOBJ)
-	$(CC) $(STD) -O3 -g -pg -no-pie -fno-inline-functions-called-once -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ)
+	$(CC) $(STD) -O3 -g -pg -no-pie -fno-inline-functions-called-once -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ) $(ZLIB)
 valgrind: $(B)/logami$(EXE)
 	VALGRIND="$(VALGRIND)" sh tests/valgrind.sh
 gprof: $(B)/logami-prof
@@ -67,4 +74,4 @@ clean:
 .PHONY: all check-full clean valgrind gprof fuzz
 
 $(B)/stages: tests/bench/stages.c $(SRC:%=src/%.c) src/lgm.h $(ZOBJ)
-	$(CC) $(STD) $(CFLAGS) -o $@ $< $(filter-out src/enc.c,$(SRC:%=src/%.c)) $(ZOBJ)
+	$(CC) $(STD) $(CFLAGS) -o $@ $< $(filter-out src/enc.c,$(SRC:%=src/%.c)) $(ZOBJ) $(ZLIB)

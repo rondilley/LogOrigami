@@ -10,8 +10,8 @@
 #include "lgm.h"
 #include <pthread.h>
 #include <stdlib.h>
-#include "../third_party/zstd/zstd.h"
-#include "../third_party/zstd/zstd_errors.h"
+#include <zstd.h>
+#include <zstd_errors.h>
 
 static const u8 magic[8] = { 0x89, 'L', 'G', 'M', '\r', '\n', 0x1a, '\n' };
 
