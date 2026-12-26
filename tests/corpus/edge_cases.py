@@ -71,6 +71,20 @@ def cases():
     yield "dates_web", lines(["[Sun Dec 04 04:47:44 2005] [error] x", "[Mon Dec 04 04:47:44 2005] wrong weekday",
                               "[Sun Dec  4 04:47:44 2005] x", '1.2.3.4 - - [04/Dec/2005:04:47:44 -0800] "GET /"',
                               '1.2.3.4 - - [31/Feb/2005:04:47:44 -0800] "GET /"'])
+    yield "dates_dot", lines([f"[{d}] app.exe - host:80 open" for d in (
+        "10.30 16:49:06", "02.29 00:00:00", "02.30 00:00:00", "12.31 23:59:59", "01.01 00:00:00", "13.01 10:00:00",
+        "00.10 10:00:00", "10.00 10:00:00", "10.30 24:00:00", "10.30 16:49:60", "10.30 16:49:06.5", "10.30 16:49:06,123",
+        "10.30 16:49:06.1234567890", "10.30 16:49:06x", "1.10.30 16:49:06", "10.30.16 16:49:06", "10.30  16:49:06",
+        "10.30 16:49", "110.30 16:49:06")])
+    yield "dates_dot_years", lines([f"{m:02d}.{d:02d} {h:02d}:00:01 tick" for m in (12, 1, 2, 6) for d in (1, 28, 29, 31) for h in (0, 23)])
+    yield "seconds_1970", lines([f"{1145552216 + 7 * i} node-{i % 9} up {i}" for i in range(3000)])
+    yield "seconds_1970_random", lines([f"node-{rng.randrange(9)} {rng.randrange(1003000000, 1146000000)} state" for _ in range(3000)])
+    yield "seconds_1970_and_ids", lines([f"user {rng.choice((1234567890, 1999999999, 1000000001))} id {rng.randrange(10**9, 10**10)} n {i}"
+                                         for i in range(3000)])
+    yield "seconds_1970_limits", lines([f"{v} x{k}" for k in "abcdefgh" for v in (
+        999999999, 1000000000, 1000000001, 2147483647, 2147483648, 4294967296, 9999999999, 10000000000)] * 40)
+    yield "seconds_1970_and_clock", lines([f"{1145552216 + 60 * i} at 12:{i % 60:02d}:00 on 2006-04-20 until {1145552300 + 60 * i}.25"
+                                           for i in range(500)] + ["12:00:00 only"] * 40)
     yield "time_goes_back", lines([f"2026-12-22T{h:02d}:{m:02d}:00-08:00 host app: tick"
                                    for h, m in ((9, 0), (8, 59), (23, 59), (0, 0), (12, 30))])
     yield "dst_change", lines(["2026-11-01T01:59:59-07:00 host app: x", "2026-11-01T01:00:00-08:00 host app: x",

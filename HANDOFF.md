@@ -1,13 +1,16 @@
 # Handoff: state of logami
 
-**Date:** 2026-12-25. **Status:** steps 1 to 4 of the plan and file format version 1 are complete. Step 5 (release) is open. The first handoff, from Windows to tars, is in `research/HANDOFF-windows.md`.
+**Date:** 2026-12-25. **Status:** steps 1 to 4 of the plan and file format version 1 are complete. Step 5 (release) is open.
+
+The last work was on Windows. `research/HANDOFF-windows-2.md` describes it and gives the first steps on tars.
 
 ## Read these first
 
-1. `README.md`: what logami does, and the measured results.
-2. `docs/FORMAT.md`: file format version 1.
-3. `docs/PLAN.md`: the design, the experiments, and the decisions.
-4. `tasks/todo.md`: the tasks that are done and open.
+1. `research/HANDOFF-windows-2.md`: the last work on Windows, and the tests that did not run.
+2. `README.md`: what logami does, and the measured results.
+3. `docs/FORMAT.md`: file format version 1.
+4. `docs/PLAN.md`: the design, the experiments, and the decisions.
+5. `tasks/todo.md`: the tasks that are done and open.
 
 ## Rules from the owner
 
@@ -46,14 +49,14 @@ Two rules apply to each change of the encoder:
 |---|---|
 | `make -s -f maint.mk -j16 all` | Development build, `build/SYSTEM/logami`. `sh tests/system.sh` shows SYSTEM, for example `linux-x86_64`. |
 | `make -f maint.mk check-full` | Lossless test of 52 files, also with sanitizers |
-| `tests/cli.sh` | 91 command line tests |
+| `tests/cli.sh` | 96 command line tests |
 | `make -f maint.mk fuzz` | Fuzz tests |
 | `make -f maint.mk valgrind` | Memory errors and leaks. valgrind must be on the system. |
 | `python3 tests/bench/bench.py --logami build/linux-x86_64/logami --levels 1,3,9 --gate` | Benchmark |
 | `./configure && make && make benchmark` | System data and benchmark of this computer, in `docs/benchmarks/`. It operates without the sample logs. |
 | `./configure && make distcheck` | Release archive |
 
-All of these gave satisfactory results on Linux for the version 1 code on 2026-12-25. Do not run other work at the same time as the benchmark.
+All of these gave satisfactory results on Linux for the version 1 code on 2026-12-25, before the change of `NULL + 0` and before time layouts 6 and 7. Run them again. Do not run other work at the same time as the benchmark.
 
 `third_party/zstd` is not in git. `./bootstrap` uses the zstd library of the system, or downloads the zstd source. `make dist` must have the source: run `./bootstrap --bundled-zstd` first.
 
@@ -69,7 +72,8 @@ On FreeBSD 14.2 (amd64), `make check` and `make benchmark` gave satisfactory res
 
 ## Open work
 
-1. Comparison of the state machine with a version that uses only a table.
+1. Tests of time layouts 6 and 7 on Linux, macOS, and FreeBSD. At this time, only the Windows tests are complete.
+2. Comparison of the state machine with a version that uses only a table.
 
 Possible work, only if the owner agrees:
 

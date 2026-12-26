@@ -69,14 +69,14 @@ size_t tset_add(Tset *s, const u8 *p, size_t len) {
             o->a = *q++; o->b = *q++; key += 2;
             break;
         case F_TIME: {
-            static const u8 tl[6] = { 0, 15, 19, 19, 24, 20 }, zl[5] = { 0, 1, 6, 5, 6 };
+            static const u8 tl[8] = { 0, 15, 19, 19, 24, 20, 14, 10 }, zl[5] = { 0, 1, 6, 5, 6 };
             if (e - q < 3) goto bad;
             o->a = *q++; o->b = *q++;
-            if (!o->a || o->a > 5 || o->b > 9) goto bad;
+            if (!o->a || o->a > T_EPOCH || o->b > 9) goto bad;
             if (o->b) { o->c = *q++; if (o->c != '.' && o->c != ',') goto bad; }
             if (q == e) goto bad;
             o->d = *q++;
-            if (o->d > 4 || (o->a == 4 && (o->b || o->d))) goto bad;
+            if (o->d > 4 || ((o->a == 4 || o->a == T_EPOCH) && (o->b || o->d))) goto bad;
             if (o->d > 1) {
                 u64 z;
                 if (!get_vint(&q, e, &z)) goto bad;

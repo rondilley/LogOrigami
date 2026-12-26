@@ -401,7 +401,7 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
                         TimeFmt f = { p->a, p->b, p->c, p->d, (int)p->len };
                         i64 s = c == t->lt ? lt : (i64)((u64)lt + (u64)unzigzag(v));
                         u32 fr = 0;
-                        if (!TIME_OK(s)) BAD("bad time");
+                        if (!TIME_OK(s) || (p->a == T_EPOCH && !EPOCH_OK(s))) BAD("bad time");
                         if (p->b) { fr = (u32)*vl; vl += m; c++; }
                         o = time_render(o, &f, s, fr, &d->day);
                         break;

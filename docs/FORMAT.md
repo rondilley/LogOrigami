@@ -8,6 +8,8 @@
 
 The files in `tests/format1/` are examples of version 1. The tests read them.
 
+Time layouts 6 and 7 became part of version 1 on 2026-12-25, before the first release. A development build from before that change refuses a file that uses them.
+
 ## Rules
 
 1. The decoder writes the same bytes as the source, or it stops with an error.
@@ -166,6 +168,8 @@ The parameters of a TIME field are:
 | 3 | `YYYY-MM-DD hh:mm:ss` |
 | 4 | `Www Mmm dd hh:mm:ss YYYY`. The day has two digits. |
 | 5 | `dd/Mmm/YYYY:hh:mm:ss` |
+| 6 | `MM.DD hh:mm:ss`. The month and the day have two digits. |
+| 7 | Seconds from 1970-01-01 00:00:00, as a decimal number of 10 digits: 1000000000 to 9999999999 |
 
 | Zone form | Text |
 |---|---|
@@ -175,10 +179,11 @@ The parameters of a TIME field are:
 | 3 | `+hhmm` or `-hhmm` |
 | 4 | a space, then `+hhmm` or `-hhmm` |
 
-- The fraction comes after the seconds. The zone comes last. Layout 4 cannot have a fraction or a zone.
+- The fraction comes after the seconds. The zone comes last. Layouts 4 and 7 cannot have a fraction or a zone.
 - The time value is the clock time in the text, as seconds from 1970-01-01 00:00:00. The decoder does not use the zone to change the value.
 - The year is 0001 to 9999 and the calendar is Gregorian. Second 60 and hour 24 are not permitted.
-- Layout 1 has no year. The encoder can select each year that gives the correct text. It selects the year with the smallest difference from the line before.
+- Layouts 1 and 6 have no year. The encoder can select each year that gives the correct text. It selects the year with the smallest difference from the line before.
+- A number of 10 digits is not always a time. The encoder can write each such number as a DEC field, and the decoder writes the same text. Refer to "Seconds since 1970".
 - A zone of -0 minutes is not permitted. The encoder writes `-00:00` with other fields.
 
 **Line time:** the first TIME field in a template is the line time. Stream 5 contains the line times. It is empty if no template of the block has a line time. The first byte is the form:
@@ -190,6 +195,12 @@ The parameters of a TIME field are:
 | 2 | One signed varint for each line, template by template in the sequence of stream 3. It is the difference from the line time before it in the same template. |
 
 The first difference, and in form 2 the first difference of each template, is from the time in the block header. The encoder selects the smallest form.
+
+**Seconds since 1970:** the encoder in this source tree uses layout 7 only for the line time, and only in a template that has no other TIME field. The first DEC column that agrees with these rules becomes the line time:
+
+1. All its values are from 1000000000 to 2147483647 (2001 to 2038).
+2. If the template has 32 lines or more in the block, the values are not all the same. Their differences, from one line of the template to the next, use an average of 3 bytes or less as signed varints.
+3. If the template has fewer lines, all values are in the range of the times that rule 2 found in the block.
 
 **Columns from time fields:**
 

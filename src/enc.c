@@ -910,6 +910,26 @@ static void merge(Enc *e, u8 *base) {
     free(best);
 }
 
+/* Seconds since 1970 look like other numbers of 10 digits. A column is a time if all its values are from 2001
+   to 2038 and most of them are near the value before. In a template with few lines, all values must be in the
+   range [lo, hi] of the times that this test found in the other templates. */
+#define EPOCH_BYTES 3                       /* for each difference, as a varint */
+static int is_epoch(Enc *e, const u64 *w, u32 m, int few, u64 *lo, u64 *hi) {
+    u64 a = UINT64_MAX, b = 0, sum = 0;
+    for (u32 i = 0; i < m; i++) {
+        if (w[i] - 1000000000 > INT32_MAX - 1000000000) return 0;
+        if (w[i] < a) a = w[i];
+        if (w[i] > b) b = w[i];
+        if (i) sum += vint_len(zigzag((i64)(w[i] - w[i - 1])));
+    }
+    if (e->rng) return next_random(e) & 1;
+    if (few) return m < FIX_MIN && a >= *lo && b <= *hi;
+    if (m < FIX_MIN || a == b || sum > (u64)m * EPOCH_BYTES) return 0;
+    if (a < *lo) *lo = a;
+    if (b > *hi) *hi = b;
+    return 1;
+}
+
 /* Makes the streams of the block from the parsed lines, but not the ID streams. */
 static void columns(Enc *e, u8 *base) {
     i64 first = 0, now = 0; int have = 0;
@@ -969,6 +989,28 @@ static void columns(Enc *e, u8 *base) {
         if (likely(mb->ins == NO_WORD)) for (u32 k = 0; k < p->nval; k++) d[(size_t)k * p->cnt] = *v++;
         else for (u32 k = 0; k < p->nval; k++) d[(size_t)k * p->cnt] = k == mb->ins ? mb->word : *v++;
     }
+    u64 lo = UINT64_MAX, hi = 0; int epoch = 0;
+    for (int few = 0; few < 2; few++) for (u32 r = 0; r < e->nused; r++) {
+        struct Place *p = pl + r;
+        if (p->lt >= 0) continue;
+        const Tmpl *t = TMPL(byf[r]); const Op *o = TSET(byf[r])->ops + t->op;
+        for (u32 k = 0, i = 0; k < t->nop && p->lt < 0; k++) {
+            if (o[k].type == F_DEC && is_epoch(e, p->v + (size_t)i * p->cnt, p->cnt, few, &lo, &hi)) { p->lt = (int)i; epoch = 1; }
+            i += o[k].type != F_LIT;                       /* there is no TIME field, so each field has one value */
+        }
+    }
+    if (epoch) {                                           /* there are more line times: write them again */
+        tm = e->st[S_TIME].p + 1; have = 0;
+        for (u32 r = 0; r < e->nused; r++) pl[r].next = 0;
+        for (size_t i = 0; i < e->ntid; i++) {
+            if (e->tid[i] == RAW_LINE) continue;
+            struct Place *p = pl + e->rank[e->tid[i]];
+            if (p->lt < 0) continue;
+            i64 s = (i64)p->v[(size_t)p->cnt * (u32)p->lt + p->next++];
+            if (!have) { have = 1; first = now = s; }
+            tm = put_vint(tm, zigzag(s - now)); now = s;
+        }
+    }
     e->st[S_TID].n = (size_t)(ti - e->st[S_TID].p); e->st[S_TIME].n = have ? (size_t)(tm - e->st[S_TIME].p) : 0;
     if (have && (e->rng || (e->o->level >= 3 && e->st[S_TIME].n >= 128))) {   /* the two other forms of the line times */
         Buf *z = &e->st[S_TIME], *b[2] = { &e->t1, &e->t2 };
@@ -1002,12 +1044,14 @@ static void columns(Enc *e, u8 *base) {
     for (u32 r = 0; r < e->nused; r++) {
         const Tmpl *t = TMPL(byf[r]); const Tset *ts = TSET(byf[r]);
         const u32 m = pl[r].cnt, c0 = (u32)e->st[S_ENC].n, *row = e->row + pl[r].row0; u64 *w = pl[r].v;
-        const u64 *lt = t->lt >= 0 ? w + (size_t)m * (u32)t->lt : NULL;
+        const u64 *lt = pl[r].lt >= 0 ? w + (size_t)m * (u32)pl[r].lt : NULL;
+        static const Op seconds = { .type = F_TIME, .a = T_EPOCH };
         u32 count = 0, fixed = 0;
         e->body.n = e->lit.n = 0;
         for (u32 k = 0; k < t->nop; k++) {
             const Op *o = ts->ops + t->op + k;
             if (o->type == F_LIT) { buf_put(&e->lit, ts->def.p + o->off, o->len); continue; }
+            if (w == lt && o->type == F_DEC) o = &seconds;
             if (o->type == F_IPV6) for (u32 i = 0; i < m; i++) w[i] = e->v6id[w[i]];
             if (m >= FIX_MIN && o->type < F_TIME && !(e->rng && next_random(e) & 1)) {   /* one value only: it becomes text */
                 u32 i = 1; u8 *q = NULL;
@@ -1032,7 +1076,7 @@ static void columns(Enc *e, u8 *base) {
         flush_text(e, &count);
         Final *f = e->fin + byf[r];
         *f = (Final){ (u32)e->fdef.n, t->deflen, t->hash, (u32)tmpl_cost(t) };
-        if (fixed) {
+        if (fixed || pl[r].lt != t->lt) {
             buf_vint(&e->fdef, count); buf_put(&e->fdef, e->body.p, e->body.n);
             f->len = (u32)e->fdef.n - f->off;
             f->hash = (u32)hash_bytes(e->fdef.p + f->off, f->len);

@@ -97,6 +97,13 @@ while read -r sum size name; do
     "$L" -dc "$F/$name.lgm" | cksum | { read -r a b; [ "$a $b" = "$sum $size" ]; }; ok $? "format 1: $name"
 done < "$F/cksum"
 
+# Times without a year, and times as seconds since 1970. A number of 10 digits that is not a time stays a number.
+awk 'BEGIN { for (i = 0; i < 4000; i++) printf "[04.%02d %02d:%02d:%02d] app: open %d\n", 1 + i / 200, i / 9 % 24, i / 7 % 60, i % 60, i % 5 }' > dot
+awk 'BEGIN { for (i = 0; i < 4000; i++) printf "node-%d status %d up\n", i % 9, 1145552216 + i * 7 }' > sec
+awk 'BEGIN { for (i = 0; i < 4000; i++) printf "id %d%05d n %d\n", 10000 + i * 7919 % 90000, i * 104729 % 100000, i }' > ids
+for f in dot sec ids; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $f; ok $? "times: $f is lossless"; done
+"$L" -c sec > z; [ "$(wc -c < z)" -lt 700 ]; ok $? "times: seconds since 1970 are line times"
+
 is 2 "-T with a bad number" "$L" -T x log.lgm
 "$L" --verify -c keep | cmp -s - log.lgm; ok $? "--verify gives the same output"
 is 0 "--version" "$L" --version

@@ -157,6 +157,10 @@ static inline __attribute__((always_inline)) const u8 *word(Lex *x, u8 **kp, con
             if (c == '.') {
                 u32 ip;
                 if (n <= 3 && s[-1] != '.' && (r = ipv4(s, q, dec, &ip))) { *kp = field(x, k, F_IPV4, ip); return r; }
+                if (n == 2 && s[5] == ' ' && s[-1] != '.') {
+                    TimeVal t;
+                    if (time_dot(s, x->near, &t)) { *kp = put_time(x, k, &t); return s + t.len; }
+                }
             } else if (c == ':') {
                 if (n <= 4 && (r = colon(x, kp, s, n, c))) return r;
             } else if (c == '-') {
@@ -277,7 +281,7 @@ const u8 *lex_guided(Lex *x, const Tset *s, const u8 *keys, const Tmpl *t, const
                 x->val[x->nval++] = v; x->nfield++; x->num_end = q = r;
                 continue;
             }
-        } else if (o->type == F_TIME && !i && x->fast & (FP_HEADER | FP_SAMETIME)) {
+        } else if (o->type == F_TIME && !i && o->a <= 5 && x->fast & (FP_HEADER | FP_SAMETIME)) {
             const TimeFmt *f = &x->lt.f;
             r = header_time(x, p);
             if (!r || f->layout != o->a || f->digits != o->b || f->fsep != o->c || f->zone != o->d || f->zmin != (int)o->len) goto miss;
@@ -362,6 +366,7 @@ int tmpl_guidable(const Tmpl *t, const u8 *key) {
         if (HX(a) && b == ':' && c2 == ':') ok = 0;
         if (a == ':' && b == ':' && HX(c2)) ok = 0;
         if (a == 'N' && b == '-' && c2 == 'N' && d == '-' && f == 'N') ok = 0;
+        if (a == 'C' && b == ' ' && c2 == 'N' && d == '.' && f == 'N') ok = 0;
         if (a == '/' && b == 'M' && c2 == '/' && d == 'N') ok = 0;
         if (HX(a) && b == '-') {
             int g = 1;

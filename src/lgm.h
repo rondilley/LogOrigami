@@ -108,9 +108,12 @@ void day_civil(i64 days, int *y, int *m, int *d);
 #define DAY_MIN (-719162)   /* 0001-01-01 */
 #define DAY_MAX 2932896     /* 9999-12-31 */
 #define TIME_OK(s) ((s) >= (i64)DAY_MIN * 86400 && (s) < ((i64)DAY_MAX + 1) * 86400)
+#define T_EPOCH 7           /* the layout with only the seconds: a number of 10 digits */
+#define EPOCH_OK(s) ((s) >= 1000000000 && (s) <= 9999999999)
 /* Each returns 1 if the text at s has the form. s must have PAD readable bytes after its line. */
 int time_iso(const u8 *s, TimeVal *t, int *date_only);
 int time_month(const u8 *s, i64 near, TimeVal *t);
+int time_dot(const u8 *s, i64 near, TimeVal *t);
 int time_weekday(const u8 *s, TimeVal *t);
 int time_clf(const u8 *s, TimeVal *t);
 int time_clock(const u8 *s, u32 *secs);
@@ -175,7 +178,7 @@ typedef struct {
     const u8 *num_end;        /* end of the last DEC or DECW field */
     const u8 *block;
     u8 *v6; u32 nv6, v6cap;   /* IPv6 addresses of the block, 16 bytes each */
-    i64 near;                 /* time of the line before: selects the year of layout 1 */
+    i64 near;                 /* time of the line before: selects the year of layouts 1 and 6 */
     TimeVal lt; const u8 *lt_text;   /* FP_SAMETIME */
     u32 *pos;                 /* guided parse: source offset of each op */
     unsigned fast;

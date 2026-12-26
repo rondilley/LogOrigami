@@ -19,3 +19,4 @@
 	* The XXH64 checksum is now in src/util.c.
 	* Tests on FreeBSD 14.2.
 	* Do not add an offset to a null pointer when a buffer is empty.
+	* Added two time layouts to format version 1: "MM.DD hh:mm:ss" and seconds since 1970.

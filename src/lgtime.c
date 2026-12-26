@@ -98,6 +98,22 @@ int time_iso(const u8 *s, TimeVal *t, int *date_only) {
     return 1;
 }
 
+/* The time with this month, day, and second of the day that is nearest to near. Returns 0 if there is none. */
+static int nearest_year(int m, int d, u32 c, i64 near, i64 *secs) {
+    int y, ym, yd, have = 0;
+    i64 best = 0;
+    day_civil((near - (near % 86400 + 86400) % 86400) / 86400, &y, &ym, &yd);
+    for (int k = 0; k <= 8 && !(have && k > 1); k++)      /* the nearest leap year is at most 8 years away */
+        for (int g = -1; g <= 1; g += 2) {
+            int yy = y + g * k;
+            if (yy < 1 || yy > 9999 || d > month_len(yy, m)) continue;
+            i64 v = day_number(yy, m, d) * 86400 + c, a = v > near ? v - near : near - v;
+            if (!have || a < (best > near ? best - near : near - best)) { best = v; have = 1; }
+        }
+    *secs = best;
+    return have;
+}
+
 /* Mmm dd hh:mm:ss. near is the time of the line before: it selects the year. */
 int time_month(const u8 *s, i64 near, TimeVal *t) {
     if (s[3] != ' ' || s[6] != ' ' || s[9] != ':' || s[12] != ':') return 0;
@@ -117,19 +133,23 @@ int time_month(const u8 *s, i64 near, TimeVal *t) {
     memset(t, 0, sizeof *t);
     u32 n = 15 + fraction(s + 15, t);
     if (!ends(s + n)) return 0;
-    int y, ym, yd;
-    day_civil((near - (near % 86400 + 86400) % 86400) / 86400, &y, &ym, &yd);
-    i64 best = 0; int have = 0;
-    for (int k = 0; k <= 8 && !(have && k > 1); k++)      /* the nearest leap year is at most 8 years away */
-        for (int g = -1; g <= 1; g += 2) {
-            int yy = y + g * k;
-            if (yy < 1 || yy > 9999 || d > month_len(yy, m)) continue;
-            i64 v = day_number(yy, m, d) * 86400 + c, a = v > near ? v - near : near - v;
-            if (!have || a < (best > near ? best - near : near - best)) { best = v; have = 1; }
-        }
-    if (!have) return 0;
+    i64 best;
+    if (!nearest_year(m, d, c, near, &best)) return 0;
     t->f.layout = 1; t->secs = best; t->len = n;
     if (best >= 0) { memcpy(same.text, s, 7); same.day = best / 86400; }
+    return 1;
+}
+
+/* MM.DD hh:mm:ss. near selects the year, as in time_month. */
+int time_dot(const u8 *s, i64 near, TimeVal *t) {
+    if (s[2] != '.' || s[5] != ' ' || s[8] != ':' || s[11] != ':') return 0;
+    unsigned m = two(s), d = two(s + 3);
+    u32 c = hms(s + 6);
+    if (m - 1 > 11 || !d || d > (unsigned)month_len(2024, (int)m) || c == 86400) return 0;
+    memset(t, 0, sizeof *t);
+    u32 n = 14 + fraction(s + 14, t);
+    if (!ends(s + n) || !nearest_year((int)m, (int)d, c, near, &t->secs)) return 0;
+    t->f.layout = 6; t->len = n;
     return 1;
 }
 
@@ -206,6 +226,12 @@ u8 *time_render(u8 *o, const TimeFmt *f, i64 secs, u32 frac, DayCache *c) {
         decw_render(o + 8, (u64)c->d, 2); o[10] = ' ';
         clock_render(o + 11, (u32)sod); o[19] = ' ';
         return decw_render(o + 20, (u64)c->y, 4);
+    case 6:
+        decw_render(o, (u64)c->m, 2); o[2] = '.';
+        decw_render(o + 3, (u64)c->d, 2); o[5] = ' ';
+        o = clock_render(o + 6, (u32)sod);
+        break;
+    case T_EPOCH: return dec_render(o, (u64)secs);         /* the caller did the range test */
     default:
         decw_render(o, (u64)c->d, 2); o[2] = '/';
         memcpy(o + 3, mn, 3); o[6] = '/';
