@@ -55,7 +55,7 @@ The logs above also had a part in the development of logami. For results on othe
 
 The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. Version 0.1.0 of the program is complete (2026-12-26). `NEWS` shows its contents.
 
-The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. In those tests, the compressed files were the same on the four systems. After that, the program changed. The tests of the last changes ran only on Linux.
+The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. In those tests, the compressed files were the same on the four systems. After that, the program changed. The tests of the last changes ran on Linux and on Windows 11, and the compressed files were the same on the two systems. They did not run on FreeBSD and macOS.
 
 ## Install
 

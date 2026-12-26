@@ -76,14 +76,24 @@ On FreeBSD 14.2 (amd64), `make check` and `make benchmark` gave satisfactory res
 - The sanitizer builds and the fuzz tests gave no errors. The build used `clang` directly, because `gmake` was not on the system.
 - `check-full` with the sample logs, `valgrind`, and `gprof` did not run.
 
+On Windows 11 (x86_64, MSYS2 UCRT64, gcc 14.2.0), the tests of version 0.1.0 gave satisfactory results on 2026-12-26:
+
+- `make check`: 133 of 133. Before this run, `tests/cli.sh` used a file with the name `nul`. This name is a device on Windows, so the result was a test failure. The new file name is `zeros`.
+- 99 logs at levels 1, 3, and 9: lossless, and the same output with other numbers of threads and without fast paths.
+- The five checksums of the synthetic log are the same as in the Linux report of 2026-12-26.
+- `research/checks/recovery.py`: 54 of 54.
+- Random logs and damaged files, with memory guard pages and traps for undefined behavior: no errors.
+- A source of 4.6 GB and an `.lgm` file of 4.5 GB: correct.
+- The sanitizers of clang and libFuzzer did not run, because clang was not on the system.
+
 ## Work after version 0.1.0
 
-Version 0.1.0 does not include this work. The first four items are the most important, because the last changes were tested only on Linux.
+Version 0.1.0 does not include this work. The first four items are the most important, because the tests of the last changes ran only on Linux and Windows.
 
 1. Tests of time layouts 6 and 7 on macOS and FreeBSD. The Windows and Linux tests are complete.
-2. Tests of the field types SIZE and UUID, time layouts 8 and 9, and the streams for fractions and sequence numbers on Windows, macOS, and FreeBSD. The Linux tests are complete.
-3. Tests of quoted text as one string on Windows, macOS, and FreeBSD. The output must be the same as on Linux.
-4. Tests of the changes from the second review on Windows, macOS, and FreeBSD. `mem_init()` and the SSE2 code have an effect only on some systems.
+2. Tests of the field types SIZE and UUID, time layouts 8 and 9, and the streams for fractions and sequence numbers on macOS and FreeBSD. The Windows and Linux tests are complete.
+3. Tests of quoted text as one string on macOS and FreeBSD. The output must be the same as on Linux. The Windows and Linux tests are complete.
+4. Tests of the changes from the second review on macOS and FreeBSD. The Windows and Linux tests are complete. `mem_init()` and the SSE2 code have an effect only on some systems.
 5. A test with web logs from other servers. The change for quoted text used only the logs in `background/`.
 6. Comparison of the state machine with a version that uses only a table.
 

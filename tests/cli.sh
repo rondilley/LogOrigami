@@ -140,8 +140,8 @@ awk 'function n(m) { r = (r * 7919 + 12347) % 1000003; return r % m }
 
 # Lines at the limits of the lexer. Before 2026-12-26 they wrote after the end of a buffer.
 awk 'BEGIN { for (i = 0; i < 200000; i++) printf "::1 "; print "" }' > ip6
-dd if=/dev/zero of=nul bs=1000000 count=12 2> err
-for f in ip6 nul; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $f; ok $? "limits: $f is lossless"; done
+dd if=/dev/zero of=zeros bs=1000000 count=12 2> err    # not "nul": this is a device on Windows
+for f in ip6 zeros; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $f; ok $? "limits: $f is lossless"; done
 
 # The same large numbers in lines with different templates.
 awk 'function x() { r = (r * 7919 + 12347) % 1000003; return 100000 + r % 900000 }
