@@ -65,13 +65,14 @@ typedef struct {
     u32 *idx; u64 *tmp; size_t idxcap; u64 *sort; size_t sortcap;
     Col *cols; size_t colscap; u32 *row; size_t rowcap;
     Seen *seen; u32 seencap, nseen, sgen; u32 *vote; size_t votecap;
+    u32 *far; size_t farcap;                /* link_far() */
     u64 *skey; size_t nskey, skeycap;       /* hash of each string value */
     u64 *v6id; size_t v6cap;                /* the place of each IPv6 address in lx.v6 */
     u64 *r1, *r2, *r3, *r4, *code, *code2; size_t rcap;      /* residuals and links */
     Buf t1, t2, t3, tz;                     /* trials */
     struct Data { Buf val, rank, same; } pk, col_best;      /* data of the best trial: of pick(), of the column */
     ZSTD_CCtx *cctx; int zlevel;
-    i64 first; int have; u32 no_nl; size_t zplain;
+    i64 first; int have; u32 no_nl; size_t zplain; int zquick;
     u64 rng, raw_lines, guided, sum;
 } Enc;
 
@@ -289,7 +290,9 @@ static u32 distinct(Enc *e, const u64 *v, u32 m, u32 max, const u8 *base) {
         for (;; j = (j + 1) & (size - 1)) {
             Probe *p = e->probe + j;
             if (p->used != e->gen) {
-                if (n == max || (i >= 4096 && i < 4200 && max < m && n > i / 2)) return 0;   /* almost all are different */
+                /* Early stop. The repeats in the first values show the number of different values in the column: for
+                   random values from D different ones, i values have approximately i * i / (2 * D) repeats. */
+                if (n == max || (i >= 4096 && i < 4200 && max < m && n > i / 2 && (u64)(i - n) * max < (u64)i * i / 4)) return 0;
                 *p = (Probe){ e->gen, k = n++ };
                 e->item[k] = (Item){ v[i], 0, (u32)h };
                 break;
@@ -479,7 +482,10 @@ static Pick pick(Enc *e, const u64 *v, u32 m, u8 ty, u64 *w) {
     if (all < 16384 && !aw) TRY(E_PLAIN, 0);
     if (all >= 128 || aw) TRY(E_SPLIT, 0);
     if (!aw && delta < plain + plain / 8) TRY(E_DELTA, 0);
-    if (best > m) { u32 n = distinct(e, v, m, m / 3 + 8, NULL); if (n) TRY(E_TABLE, n); }
+    if (best > m) {                                        /* a table of large numbers is useful with more different values */
+        u32 n = distinct(e, v, m, best / 4 > m ? m / 4 * 3 : m / 3 + 8, NULL);
+        if (n) TRY(E_TABLE, n);
+    }
     if (same > m / 8) {                                    /* the same tests for the values that stay */
         e->t3.n = 0;
         u32 k = put_same(&e->t3, v, m, w); u8 enc = r.enc; size_t bits = trial(e, e->t3.p, e->t3.n, TRIAL(e)), c;
@@ -580,12 +586,17 @@ static u32 candidates(Enc *e, const Col *l, u32 ncol, u32 out[2]) {
 /* Makes the links from l to s: code[i] = 0 (no link) or 1 + zigzag(distance in lines of s). It looks only
    at the lines that are near, because almost all useful links are there. The nearest earlier line has
    priority, then the nearest later one. miss gets the places in l without a link. Returns their number,
-   or NO_LINKS if there are few links. base: the block, for strings. */
+   or NO_LINKS if there are few links. base: the block, for strings. Level 9 also tries a wide search
+   for numbers. It must save 1/16 or more, because the trial does not see all of its cost. */
 #define NEAR_BACK 32
 #define FRAC_MIN 64                         /* fewer fractions stay in the columns */
 #define NEAR_AFTER 8
+#define WIDE_BACK 512
+#define WIDE_AFTER 32
+#define FAR_COST 3                          /* bytes for each number after compression: then a far link can be smaller */
 #define NO_LINKS UINT32_MAX
-static u32 link_to(const Enc *e, const Col *l, const Col *s, const u8 *base, u64 *code, u64 *miss) {
+static u32 link_to(const Enc *e, const Col *l, const Col *s, const u8 *base, u32 wide, u64 *code, u64 *miss) {
+    const u32 back = wide ? WIDE_BACK : NEAR_BACK, after = wide ? WIDE_AFTER : NEAR_AFTER;
     const u64 *v = l->key ? l->key : l->v, *w = s->key ? s->key : s->v;
     const int jump = s->m / 16 > l->m;
     u32 n = 0;
@@ -593,7 +604,7 @@ static u32 link_to(const Enc *e, const Col *l, const Col *s, const u8 *base, u64
         const u64 x = v[i];
         if (jump) { u32 h = s->m; while (cur < h) { u32 g = (cur + h) / 2; if (s->row[g] <= l->row[i]) cur = g + 1; else h = g; } }
         else while (cur < s->m && s->row[cur] <= l->row[i]) cur++;
-        const u32 lo = cur > NEAR_BACK ? cur - NEAR_BACK : 0, hi = s->m - cur > NEAR_AFTER ? cur + NEAR_AFTER : s->m;
+        const u32 lo = cur > back ? cur - back : 0, hi = s->m - cur > after ? cur + after : s->m;
         u32 b = cur;
         code[i] = 0;
         while (b > lo && w[b - 1] != x) b--;
@@ -608,6 +619,35 @@ static u32 link_to(const Enc *e, const Col *l, const Col *s, const u8 *base, u64
     }
     return n;
 }
+/* The same for numbers, with links at each distance: to the last earlier line, or else to the next later one. */
+static u32 link_far(Enc *e, const Col *l, const Col *s, u64 *code, u64 *miss) {
+    const u64 *v = l->v, *w = s->v;
+    u32 n = 0, size = 16, cur = 0;
+    while (size < (u64)s->m * 2) size *= 2;
+    if (e->farcap < size) { free(e->far); e->far = xrealloc(NULL, (size_t)size * 4); e->farcap = size; }
+    u32 *t = e->far;                                       /* 1 + the nearest line with this value */
+#define SLOT(x) u32 h = (u32)mix64(x) & (size - 1); while (t[h] && w[t[h] - 1] != (x)) h = (h + 1) & (size - 1)
+#define LINK() do { SLOT(v[i]); code[i] = t[h] ? 1 + zigzag((i64)cur - t[h]) : 0; } while (0)
+    memset(t, 0, (size_t)size * 4);
+    for (u32 i = 0; i < l->m; i++) {
+        for (; cur < s->m && s->row[cur] <= l->row[i]; cur++) { SLOT(w[cur]); t[h] = cur + 1; }
+        LINK();
+        n += !code[i];
+    }
+    if (n) {
+        memset(t, 0, (size_t)size * 4);
+        cur = s->m;
+        for (u32 i = l->m; i--;) {
+            for (; cur && s->row[cur - 1] > l->row[i]; cur--) { SLOT(w[cur - 1]); t[h] = cur; }
+            if (!code[i]) LINK();
+        }
+    }
+#undef SLOT
+#undef LINK
+    n = 0;
+    for (u32 i = 0; i < l->m; i++) if (!code[i]) miss[n++] = i;
+    return n > l->m / 4 * 3 && !e->rng ? NO_LINKS : n;
+}
 static void put_link(Buf *b, const u64 *code, u32 m) {
     u8 *p = buf_room(b, (size_t)m * 6);
     for (u32 i = 0; i < m; i++) p = put_vint(p, code[i]);
@@ -620,6 +660,7 @@ static void add_col(Enc *e, const Col *c) {
     e->cols[i] = *c;
 }
 
+#define LINE_NEAR 64                        /* the columns before this one that can have a related value */
 /* A column of numbers or addresses. lt: the line times, or NULL. c0: the first column of this template. */
 static void int_column(Enc *e, const u64 *v, u32 m, u8 ty, const u64 *lt, const u32 *row, u32 c0) {
     const u32 me = (u32)e->st[S_ENC].n;
@@ -645,7 +686,7 @@ static void int_column(Enc *e, const u64 *v, u32 m, u8 ty, const u64 *lt, const 
     }
     if (num || hex) {
         u32 at = UINT32_MAX;
-        for (u32 c = c0; c < me; c++) if (e->cols[c].cls == l.cls && (b = residual_bits(v, e->cols[c].v, 1, s)) * 10 < own * 9) { own = b * 10 / 9; at = c; }
+        for (u32 c = me - c0 > LINE_NEAR ? me - LINE_NEAR : c0; c < me; c++) if (e->cols[c].cls == l.cls && (b = residual_bits(v, e->cols[c].v, 1, s)) * 10 < own * 9) { own = b * 10 / 9; at = c; }
         if (e->rng && me > c0) { at = c0 + (u32)(next_random(e) % (me - c0)); if (e->cols[at].cls != l.cls) at = UINT32_MAX; }
         if (at != UINT32_MAX) {
             const u64 *w = e->cols[at].v;
@@ -657,16 +698,19 @@ static void int_column(Enc *e, const u64 *v, u32 m, u8 ty, const u64 *lt, const 
     if (best.cost >= 48) {
         u32 cand[2], n = candidates(e, &l, me, cand);
         if (e->rng && me && !n) { cand[0] = (u32)(next_random(e) % me); n = e->cols[cand[0]].cls == l.cls; }
-        for (u32 i = 0; i < n && (!i || nmiss > m / 16 || rel != R_LINK); i++) {
+        /* near, wide, and far */
+        for (u32 j = 0; j < n * 3 && (!j || nmiss > m / 16 || rel != R_LINK); j++) {
+            const u32 i = j / 3, way = j % 3;
+            if (!e->rng && ((way == 1 && e->o->level < 9) || (way == 2 && best.cost < (u64)m * FAR_COST))) continue;
             if (e->cols[cand[i]].m > (u64)best.cost * 64) continue;   /* the search costs more than it can save */
-            u32 k = link_to(e, &l, e->cols + cand[i], NULL, e->code, e->r2);
+            u32 k = way == 2 ? link_far(e, &l, e->cols + cand[i], e->code, e->r2) : link_to(e, &l, e->cols + cand[i], NULL, way, e->code, e->r2);
             if (k == NO_LINKS) continue;
             e->t1.n = 0; put_link(&e->t1, e->code, m);
             size_t c = trial(e, e->t1.p, e->t1.n, TRIAL(e)) + 3;
             if (c >= best.cost) continue;
-            for (u32 j = 0; j < k; j++) e->r2[j] = v[e->r2[j]];
+            for (u32 a = 0; a < k; a++) e->r2[a] = v[e->r2[a]];
             Pick p = pick(e, e->r2, k, ty, e->r3);
-            if (p.cost + c < best.cost) {
+            if (p.cost + c < best.cost - (way ? best.cost / 16 : 0)) {
                 KEEP_DATA();
                 best = (Pick){ p.cost + c, p.enc, p.made }; rel = R_LINK; arg = me - cand[i]; nmiss = k;
                 u64 *t = e->code; e->code = e->code2; e->code2 = t;
@@ -698,18 +742,30 @@ static void put_ref(Enc *e, u32 at, u32 len, u32 hash) {
     if (e->nref == e->refcap) { e->refcap = e->refcap * 2 + 1024; e->ref = xrealloc(e->ref, e->refcap * sizeof *e->ref); }
     e->ref[e->nref++] = (Ref){ at, len, hash };
 }
-static void str_values(Enc *e, const u64 *v, u32 m, const u8 *base, u8 rel) {
-    u8 enc = E_PLAIN | rel;
-    if (!m) { buf_put(&e->st[S_ENC], &enc, 1); return; }
-    u32 n = distinct(e, v, m, m, base);
-    u64 inl = 0, dict = 1 + by_frequency(e, n, 0), fresh = 0;
-    for (u32 i = 0; i < n; i++) {
-        u32 len = (u32)e->item[i].key;
-        inl += (u64)e->item[i].count * (len + vint_len(len));
-        dict += 2;                                         /* approximately: the ID is not known here */
-        fresh += len + vint_len(len);
+/* The different strings of a column, and the size of its forms. count_text() leaves the place of each item in
+   item.count, and the items in this order in e->tmp. Only distinct() and by_frequency() change them. */
+struct Text { u32 n; u64 inl, dict, fresh, once; };
+static struct Text count_text(Enc *e, const u64 *v, u32 m, const u8 *base) {
+    struct Text t = { .n = distinct(e, v, m, m, base) };
+    t.dict = 1 + by_frequency(e, t.n, 0);
+    for (u32 i = 0; i < t.n; i++) {
+        u32 len = (u32)e->item[i].key, c = e->item[i].count;
+        t.inl += (u64)c * (len + vint_len(len));
+        t.dict += 2;                                       /* approximately: the ID is not known here */
+        t.fresh += len + vint_len(len);
+        t.once += c == 1 ? 1 + len * 3 / 4 : 2;
     }
-    int use = n == 1 ? inl > fresh + 2 : inl > fresh + dict;
+    for (u32 i = 0; i < t.n; i++) e->item[e->tmp[i]].count = i;
+    return t;
+}
+/* t: the result of count_text() for v, if there is one. */
+static void str_values(Enc *e, const u64 *v, u32 m, const u8 *base, u8 rel, const struct Text *t) {
+    u8 enc = E_PLAIN | rel;
+    struct Text own;
+    if (!m) { buf_put(&e->st[S_ENC], &enc, 1); return; }
+    if (!t) { own = count_text(e, v, m, base); t = &own; }
+    const u32 n = t->n;
+    int use = n == 1 ? t->inl > t->fresh + 2 : t->inl > t->fresh + t->dict;
     if (e->rng) use = (int)(next_random(e) & 1);
     enc = !use || e->inline_all ? E_INLINE : n == 1 ? E_CONST : E_TABLE;
     rel |= enc;
@@ -719,8 +775,7 @@ static void str_values(Enc *e, const u64 *v, u32 m, const u8 *base, u8 rel) {
         return;
     }
     if (enc == E_TABLE) put_ref(e, n, 0, 0);
-    for (u32 i = 0; i < n; i++) { const Item *t = e->item + e->tmp[i]; put_ref(e, (u32)(t->key >> 32), (u32)t->key, t->id); }
-    for (u32 i = 0; i < n; i++) e->item[e->tmp[i]].count = i;
+    for (u32 i = 0; i < n; i++) { const Item *it = e->item + e->tmp[i]; put_ref(e, (u32)(it->key >> 32), (u32)it->key, it->id); }
     if (enc == E_TABLE) put_places(e, &e->st[S_RANK], m);
 }
 static u64 text_key(const u8 *p, u32 n) {                  /* no seed: it has an effect on the output */
@@ -732,6 +787,7 @@ static u64 text_key(const u8 *p, u32 n) {                  /* no seed: it has an
 static void str_column(Enc *e, const u64 *v, u32 m, const u32 *row, const u8 *base) {
     const u32 me = (u32)e->st[S_ENC].n;
     Col l = { v, NULL, row, m, 0, S_SREF };
+    struct Text tx; int counted = 0;
     need_residuals(e, m);
     if (e->o->level >= 3 && (m >= 8 || e->rng)) {
         u64 *key = e->skey + e->nskey;                     /* columns() made the space */
@@ -744,18 +800,16 @@ static void str_column(Enc *e, const u64 *v, u32 m, const u32 *row, const u8 *ba
             n = candidates(e, &l, me, cand);
           if (n) {
             /* the cost without a link: the places, and the text of a string that occurs one time */
-            u32 k = distinct(e, v, m, m, base);
-            by_frequency(e, k, 0);
-            e->t1.n = 0; best = 0;
-            for (u32 i = 0; i < k; i++) best += e->item[i].count == 1 ? 1 + (u32)e->item[i].key * 3 / 4 : 2;
-            for (u32 i = 0; i < k; i++) e->item[e->tmp[i]].count = i;
+            tx = count_text(e, v, m, base); counted = 1;
+            e->t1.n = 0; best = tx.once;
             put_places(e, &e->t1, m);
             best += trial(e, e->t1.p, e->t1.n, TRIAL(e));
             const size_t each = best / m + 1;
             for (u32 i = 0; i < n && (!bn || nmiss > m / 16); i++) {
-                u32 q = link_to(e, &l, e->cols + cand[i], base, e->code, e->r2);
-                if (k == NO_LINKS) continue;
-            e->t1.n = 0; put_link(&e->t1, e->code, m);
+                u32 q = link_to(e, &l, e->cols + cand[i], base, 0, e->code, e->r2);
+                if (q == NO_LINKS) continue;
+                if ((u64)q * each + 3 >= best && !e->rng) continue;   /* it cannot be smaller */
+                e->t1.n = 0; put_link(&e->t1, e->code, m);
                 size_t c = trial(e, e->t1.p, e->t1.n, TRIAL(e)) + 3 + q * each;
                 if (c < best || e->rng) {
                     best = c; bn = 1; src = cand[i]; nmiss = q;
@@ -769,12 +823,12 @@ static void str_column(Enc *e, const u64 *v, u32 m, const u32 *row, const u8 *ba
                 buf_vint(&e->st[S_REL], me - src);
                 put_link(&e->st[S_LINK], e->code2, m);
                 for (u32 j = 0; j < nmiss; j++) e->r1[j] = v[e->r4[j]];
-                str_values(e, e->r1, nmiss, base, E_REL(R_LINK));
+                str_values(e, e->r1, nmiss, base, E_REL(R_LINK), NULL);
                 return;
             }
         }
     } else add_col(e, &(Col){ v, NULL, row, m, 0, 0 });
-    str_values(e, v, m, base, 0);
+    str_values(e, v, m, base, 0, counted ? &tx : NULL);
 }
 
 /* ---- fixed fields ---- */
@@ -878,13 +932,20 @@ static void fill_hole(Enc *e, const Tmpl *t, u32 hole, u32 *ins, const u8 **word
 }
 
 /* Changes e->used and e->cnt: the first template of a group stands for all of them. */
+#define MERGE_BYTES (4u << 20)              /* the definitions of one block. More: no merge */
+#define HOLE_CACHE (32u << 20)
 static void merge(Enc *e, u8 *base) {
     const u32 min = e->rng ? 2 : MERGE_MIN;
     u8 *room = base + e->o->block + PAD; u32 nroom = 0;
     tset_cut(&e->mts, 0);
     for (u32 u = 0; u < e->nused; u++) { u32 id = e->used[u]; e->mem[id] = (struct Member){ id, NO_WORD, 0 }; e->out[id] = 0; }
     if (e->nused < min || e->o->level < 3 || e->nomerge) return;
-    for (; e->nhole < e->ts.n; e->nhole++) find_holes(e, e->nhole);
+    u64 bytes = 0;                                         /* a hostile block can have millions of short words */
+    for (u32 u = 0; u < e->nused; u++) bytes += e->ts.t[e->used[u]].deflen;
+    if (bytes > MERGE_BYTES) return;
+    if (e->holes.n > HOLE_CACHE) { e->holes.n = 0; e->nhole = 0; }
+    for (; e->nhole < e->ts.n; e->nhole++) e->hole_at[e->nhole].n = UINT32_MAX;
+    for (u32 u = 0; u < e->nused; u++) if (e->hole_at[e->used[u]].n == UINT32_MAX) find_holes(e, e->used[u]);
     const Hole *h = (const Hole *)(const void *)e->holes.p;
     u32 *best = xrealloc(NULL, (size_t)e->nused * 4);      /* the hole of each template */
 #define START() do { e->nseen = 0; if (!++e->sgen) { memset(e->seen, 0, (size_t)e->seencap * sizeof *e->seen); e->sgen = 1; } } while (0)
@@ -1220,6 +1281,7 @@ static void columns(Enc *e, u8 *base) {
         const u64 *lt = pl[r].lt >= 0 ? w + (size_t)m * (u32)pl[r].lt : NULL;
         static const Op seconds = { .type = F_TIME, .a = T_EPOCH };
         u32 count = 0, fixed = 0; const u64 *num = NULL;   /* the last DEC column, if it became text */
+        u64 room = TMPL_MAXFIX - t->maxfix;                /* for strings that become text */
         e->body.n = e->lit.n = 0;
         for (u32 k = 0; k < t->nop; k++) {
             const Op *o = ts->ops + t->op + k;
@@ -1242,7 +1304,8 @@ static void columns(Enc *e, u8 *base) {
                 u32 i = 1; u8 *q = NULL;
                 if (o->type == F_STR) while (i < m && (u32)w[i] == (u32)w[0] && !memcmp(base + (w[i] >> 32), base + (w[0] >> 32), (u32)w[0])) i++;
                 else while (i < m && w[i] == w[0]) i++;
-                if (i == m) q = fixed_text(e, o, w[0], base, &e->lit);
+                if (i == m && (o->type != F_STR || (u32)w[0] <= room)) q = fixed_text(e, o, w[0], base, &e->lit);
+                if (q && o->type == F_STR) room -= (u32)w[0];
                 if (q && o->type == F_DEC) num = w;
                 if (q) { e->lit.n = (size_t)(q - e->lit.p); fixed++; w += m; continue; }
             }
@@ -1317,9 +1380,19 @@ static int put_block(Enc *e, u8 type, const Buf st[NSTREAM], const u8 *raw, u32 
 }
 
 /* Compresses the streams in the mask into e->z. A stream that does not become smaller gets z.n = n. */
+/* The zstd level of a stream. Level 19 gives almost nothing more for some streams, but it uses much time. */
+static int stream_level(const Enc *e, int i) {
+    if (e->zlevel == 19) switch (i) {
+        case S_SBYTES: case S_TID: case S_IBYTES: return 16;
+        case S_TDEF: case S_TIME: case S_LINK: case S_SEQ: return 17;
+        case S_INT: case S_RANK: case S_FRAC: return 18;
+        default: return 19;
+    }
+    return FINE_STREAMS >> i & 1 ? FINE(e) : e->zlevel;
+}
 static void squeeze_all(Enc *e, u32 mask) {
     for (int i = 0; i < NSTREAM; i++) if (mask >> i & 1) {
-        size_t n = e->st[i].n, z = n < 24 ? n : squeeze(e, &e->z[i], e->st[i].p, n, FINE_STREAMS >> i & 1 ? FINE(e) : e->zlevel);
+        size_t n = e->st[i].n, z = n < 24 ? n : squeeze(e, &e->z[i], e->st[i].p, n, stream_level(e, i));
         e->z[i].n = z < n ? z : n;
     }
 }
@@ -1350,8 +1423,12 @@ static int is_lossless(Enc *e, i64 first) {
     return !dec_log(&g->dec, c, (u32)e->ntid, e->n, (int)e->no_nl, first, g->back, e->p);
 }
 
-static size_t plain_size(Enc *e) {
-    if (e->zplain == SIZE_MAX) e->zplain = squeeze(e, &e->zp, e->p, e->n, e->zlevel);
+/* The size of the full text with zstd alone, to compare it with size. */
+static size_t plain_size(Enc *e, size_t size) {
+    /* A high level uses much time on the full text. First use level 3: if its result is more than two times too large,
+       a higher level cannot win. */
+    if (e->zplain == SIZE_MAX && e->zlevel > 3 && size != SIZE_MAX) { e->zplain = squeeze(e, &e->zp, e->p, e->n, 3); e->zquick = 1; }
+    if (e->zplain == SIZE_MAX || (e->zquick && e->zplain / 2 < size)) { e->zplain = squeeze(e, &e->zp, e->p, e->n, e->zlevel); e->zquick = 0; }
     return e->zplain;
 }
 
@@ -1459,7 +1536,7 @@ static void resolve(Enc *e) {
 
 /* The part without a lock. */
 static void work(Enc *e) {
-    e->no_nl = 0; e->first = 0; e->have = 0; e->zplain = SIZE_MAX; e->inline_all = e->closed = e->nomerge = e->chosen = 0;
+    e->no_nl = 0; e->first = 0; e->have = 0; e->zplain = SIZE_MAX; e->zquick = 0; e->inline_all = e->closed = e->nomerge = e->chosen = 0;
     e->rng = e->o->test_seed ? (e->o->test_seed + e->seq * 0x9e3779b97f4a7c15ull) | 1 : 0;
     e->sum = checksum(e->p, e->n);
     if (e->structured) {
@@ -1470,8 +1547,9 @@ static void work(Enc *e) {
         }
         e->no_nl = e->p[e->n - 1] != '\n';
         encode(e);
-        if (e->n < PLAIN_TEST || streams_size(e, ~ID_STREAMS, &raw) > e->n / 6) plain_size(e);
-    } else plain_size(e);
+        const size_t size = streams_size(e, ~ID_STREAMS, &raw);
+        if (e->n < PLAIN_TEST || size > e->n / 6) plain_size(e, size);
+    } else plain_size(e, SIZE_MAX);
 }
 
 /* The turn of this block: the file dictionary and the output. */
@@ -1487,7 +1565,7 @@ static int commit(Enc *e) {
         lines = (u32)e->ntid;
         size_t size = streams_size(e, ~0u, &raw);
         log = raw <= 4 * (u64)e->n + (1u << 20);
-        if (!log || e->n < PLAIN_TEST || size > e->n / 6) log = log && size <= plain_size(e) + DIR_ENT;
+        if (!log || e->n < PLAIN_TEST || size > e->n / 6) log = log && size <= plain_size(e, size) + DIR_ENT;
     }
     if (!g->nblock && put_header(g)) return -1;
     if (log && e->have) first = e->first;
@@ -1501,7 +1579,7 @@ static int commit(Enc *e) {
     }
     rollback(g, nt, ns);
     g->stat->plain_blocks++;
-    size_t z = plain_size(e);
+    size_t z = plain_size(e, SIZE_MAX);
     Buf st[NSTREAM]; memset(st, 0, sizeof st);
     st[S_RBYTES] = (Buf){ e->p, e->n, e->n };
     Buf sw = e->z[S_RBYTES]; e->z[S_RBYTES] = e->zp;
@@ -1564,7 +1642,7 @@ static void enc_free(Enc *e) {
     free(e->succ); free(e->cnt); free(e->gid); free(e->rank); free(e->used); free(e->by_place); free(e->ref); free(e->tid);
     free(e->fin); tset_free(&e->mts); free(e->mem); free(e->out); buf_free(&e->fdef); buf_free(&e->body); buf_free(&e->lit); buf_free(&e->t1); buf_free(&e->t2); buf_free(&e->t3); buf_free(&e->tz);
     for (int i = 0; i < 2; i++) { struct Data *d = i ? &e->pk : &e->col_best; buf_free(&d->val); buf_free(&d->rank); buf_free(&d->same); }
-    free(e->cols); free(e->row); free(e->seen); free(e->vote); free(e->skey); free(e->r1); free(e->r2); free(e->r3); free(e->r4); free(e->code); free(e->code2); free(e->sort); free(e->v6id); buf_free(&e->holes); free(e->hole_at);
+    free(e->cols); free(e->row); free(e->seen); free(e->vote); free(e->skey); free(e->far); free(e->r1); free(e->r2); free(e->r3); free(e->r4); free(e->code); free(e->code2); free(e->sort); free(e->v6id); buf_free(&e->holes); free(e->hole_at);
     free(e->val); free(e->col); free(e->item); free(e->probe); free(e->idx); free(e->tmp);
     ZSTD_freeCCtx(e->cctx);
 }

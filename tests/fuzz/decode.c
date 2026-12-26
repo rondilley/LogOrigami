@@ -39,7 +39,7 @@ int LLVMFuzzerTestOneInput(const u8 *d, size_t n) {
             at += BLOCK_HDR + len;
         }
         FILE *in = fmemopen(p, n, "rb");
-        if (in) { lgm_decompress(in, NULL, n & 16 ? 2 : 1, &s, err); lgm_recover(in, NULL, NULL, &s, err); fclose(in); }
+        if (in) { const u64 mem = n & 32 ? 0 : (u64)(n & 15) << 17; lgm_decompress(in, NULL, n & 16 ? 2 : 1, mem, &s, err); lgm_recover(in, NULL, NULL, mem, &s, err); fclose(in); }
     }
     free(p);
     return 0;

@@ -9,6 +9,10 @@
 #include "win.h"
 #else
 #include <sys/mman.h>
+#ifdef __GLIBC__
+#include <limits.h>
+#include <malloc.h>
+#endif
 #include <unistd.h>
 #endif
 #ifdef __APPLE__
@@ -32,6 +36,50 @@ void *xrealloc(void *p, size_t n) {
     return p;
 }
 
+/* Makes the heap one time, with large pages, and keeps its memory. Otherwise the C library returns the large
+   blocks to the system and gets them again, and each new 4 KB page costs a fault. The size is only address
+   space: a page uses memory after the first write to it. Call it before the first thread starts. */
+void mem_init(int threads, u32 block) {
+#if defined __GLIBC__ && defined MADV_HUGEPAGE
+    const size_t huge = (size_t)2 << 20, n = (size_t)((threads < 32 ? threads : 32) + 1) * 4 * block;
+    if (!mallopt(M_MMAP_MAX, 0) || !mallopt(M_TRIM_THRESHOLD, INT_MAX) || !mallopt(M_ARENA_MAX, 1)) return;
+    void *p = malloc(n);
+    if (!p) return;                                        /* a limit of the system: use the usual way */
+    uintptr_t a = ((uintptr_t)p + huge - 1) & ~(huge - 1), b = ((uintptr_t)p + n) & ~(huge - 1);
+    if (b > a) (void)madvise((void *)a, b - a, MADV_HUGEPAGE);
+    free(p);
+#else
+    (void)threads; (void)block;
+#endif
+}
+
+/* The capacity is a multiple of 1/8 to 1/4 of its power of two. Thus a buffer from an earlier block is never smaller than a
+   new one for the same request, and a block that does not fit alone also does not fit with old buffers. */
+int mem_grow(Quota *q, Mem *m, size_t n) {
+    size_t step = 64;
+    while (step < n / 8) step *= 2;
+    if (n > SIZE_MAX / 2) die_oom();
+    n = (n + step - 1) & ~(step - 1);
+    mem_drop(q, m);
+    if (q->pool) {
+        const u64 u = __atomic_add_fetch(&q->pool->used, n, __ATOMIC_RELAXED);
+        if (u > q->pool->max) { __atomic_sub_fetch(&q->pool->used, n, __ATOMIC_RELAXED); q->full = 1; return 0; }
+        q->held += n;
+    }
+    m->p = xrealloc(NULL, n); m->cap = n;
+    return 1;
+}
+void mem_drop(Quota *q, Mem *m) {
+    free(m->p);
+    if (q->pool) { __atomic_sub_fetch(&q->pool->used, m->cap, __ATOMIC_RELAXED); q->held -= m->cap; }
+    m->p = NULL; m->cap = 0;
+}
+void mem_trim(void) {
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}
+
 void buf_grow(Buf *b, size_t add) {
     if (add > SIZE_MAX / 2 - b->n) die_oom();
     size_t c = b->n + add;
@@ -42,8 +90,13 @@ void buf_grow(Buf *b, size_t add) {
 
 void buf_free(Buf *b) { free(b->p); memset(b, 0, sizeof *b); }
 
-u64 hash_seed;
-void hash_init(void) { if (!hash_seed && getentropy(&hash_seed, sizeof hash_seed)) hash_seed = (u64)(uintptr_t)&hash_seed; }
+u64 hash_seed, hash_mul = 0x9fb21c651e98df25u;
+void hash_init(void) {
+    u64 r[2];
+    if (hash_seed) return;
+    if (getentropy(r, sizeof r)) { hash_seed = (u64)(uintptr_t)&hash_seed; return; }
+    hash_seed = r[0]; hash_mul = r[1] | (u64)1 << 63 | 1;  /* odd and large: each input bit goes to the high half */
+}
 
 /* XXH64 with seed 0. The zstd library of a system does not give this function to other programs. */
 #define P1 0x9E3779B185EBCA87u
@@ -121,6 +174,11 @@ static inline unsigned dec_len(u64 v) {
 u8 *dec_render(u8 *o, u64 v) {
     if (v < 10) { *o = (u8)('0' + v); return o + 1; }
     if (v < 100) { memcpy(o, d100 + v * 2, 2); return o + 2; }
+    if (v < 10000) {
+        const u32 a = (u32)v / 100, b = (u32)v % 100;
+        if (a < 10) { *o = (u8)('0' + a); memcpy(o + 1, d100 + b * 2, 2); return o + 3; }
+        memcpy(o, d100 + a * 2, 2); memcpy(o + 2, d100 + b * 2, 2); return o + 4;
+    }
     return decw_render(o, v, dec_len(v));
 }
 

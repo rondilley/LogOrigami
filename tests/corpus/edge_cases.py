@@ -272,6 +272,34 @@ def cases():
             rows.append(ts + f"sshd: disconnect {s[0]} after {rnd.randrange(1, 9000)} s")
     yield "related_ipv6", lines(rows)
 
+    # The same large numbers in lines with different templates, far from each other, and in the two directions.
+    rnd = random.Random(7)
+    rows, blocks = [], [rnd.getrandbits(63) for _ in range(3000)]
+    for i in range(30000):
+        b = blocks[min(2999, max(0, i // 10 + rnd.randrange(-400, 400)))]
+        rows.append(("receiving block blk_%d from dn", "block blk_%d received ok", "map updated: blk_%d is added", "served blk_%d")[rnd.randrange(4)] % b)
+    yield "far_links", lines(rows)
+
+    # Lines at the limits of the lexer: each of these was an overflow of a buffer in the encoder (2026-12-26).
+    yield "many_ipv6_fields", b"::1 " * 200000 + b"\n"
+    yield "many_nul_bytes", b"start\n" + b"\0" * 12000000 + b"\nend 1\n"
+    # Strings that become text make a template longer.
+    word = lambda n: "".join(chr(97 + (n * 7919 + k * k) % 26) for k in range(240)) + "7"
+    yield "long_fixed_strings", lines([" ".join(word(n) for n in range(4000)) + " zz" * 13000] * 40)
+    # Millions of short words, and thousands of columns.
+    yield "many_short_words", lines([" ".join(chr(97 + rnd.randrange(26)) for _ in range(300000)) for _ in range(8)])
+    yield "many_columns", lines([chr(97 + i % 4) + "x " + " ".join(str(rnd.randrange(1000000, 9999999)) for _ in range(4000)) for i in range(140)])
+    # Strings that had the same hash for each seed.
+    base, rows = bytes(97 + rnd.randrange(26) for _ in range(255)) + b"7", []
+    for m in range(8000):
+        w = bytearray(base)
+        for k in range(13):
+            if m >> k & 1:
+                for at in (7, 11, 15):
+                    w[16 * k + at] ^= 0x80
+        rows.append(b"a " + bytes(w))
+    yield "same_hash", b"\n".join(rows) + b"\n"
+
 
 def main():
     if len(sys.argv) != 2:

@@ -3,11 +3,12 @@ _logami() {
     local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]} w dec=
     COMPREPLY=()
     case $prev in
+        -M|--memory) COMPREPLY=(0 1024 2048 4096); return ;;
         -T|--threads) COMPREPLY=(0 1 2 4 8 16); return ;;
         -o|--output) compopt -o filenames; mapfile -t COMPREPLY < <(compgen -f -- "$cur"); return ;;
     esac
     if [[ $cur == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W '--decompress --test --recover --stdout --output --force --keep --fast --best --threads --verbose --verify --help --version' -- "$cur")
+        mapfile -t COMPREPLY < <(compgen -W '--decompress --test --recover --stdout --output --force --keep --fast --best --threads --memory --verbose --verify --help --version' -- "$cur")
         return
     fi
     for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do

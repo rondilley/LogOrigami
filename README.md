@@ -16,34 +16,34 @@ These results are from 14 logs with a total of 211 MB, on one core of an AMD Zen
 
 | Program | Times smaller | Compress MB/s | Decompress MB/s | Compress memory MB | Decompress memory MB |
 |---|---|---|---|---|---|
-| logami -1 | 50.2 | 786 | 1624 | 41 | 30 |
-| logami -3 | 61.2 | 544 | 1673 | 55 | 29 |
-| logami -9 | 65.9 | 103 | 1530 | 73 | 29 |
-| zstd -3 | 14.9 | 760 | 1255 | 7 | 7 |
+| logami -1 | 50.2 | 788 | 1687 | 65 | 34 |
+| logami -3 | 61.2 | 585 | 1669 | 78 | 37 |
+| logami -9 | 68.0 | 185 | 1507 | 118 | 53 |
+| zstd -3 | 14.9 | 744 | 1271 | 7 | 7 |
 | zstd -19 | 24.2 | not measured | not measured | 92 | 13 |
 | xz -6 | 21.8 | not measured | not measured | 95 | 11 |
 
-All values in this table are from one run (2026-12-26). Between runs, the speeds are different by some percent. For zstd -3, compression was between 682 and 781 MB/s in nine runs.
+All values in this table are from one run (2026-12-26). Between runs, the speeds are different by some percent. For zstd -3, compression was between 682 and 781 MB/s in fourteen runs.
 
 With more threads, level 3. The log is the public `openssh` log 30 times, 960 MB in total. The speed is source bytes for each second of elapsed time:
 
 | Threads | Compress MB/s | Decompress MB/s | Compress memory MB |
 |---|---|---|---|
-| 1 | 719 | 3016 | 48 |
-| 2 | 1268 | 5595 | 97 |
-| 4 | 2253 | 8594 | 188 |
-| 8 | 3731 | 13853 | 360 |
-| 16 | 4528 | 15942 | 703 |
+| 1 | 723 | 3257 | 78 |
+| 2 | 1303 | 6014 | 146 |
+| 4 | 2283 | 10490 | 264 |
+| 8 | 3566 | 13988 | 501 |
+| 16 | 4689 | 18533 | 974 |
 
 Three of the logs are public samples from the LogHub collection:
 
 | Log | zstd -3 | zstd -19 | xz -6 | logami -3 | logami -9 |
 |---|---|---|---|---|---|
-| apache | 18.9 | 28.8 | 28.4 | 67.1 | 70.4 |
-| linux | 12.3 | 19.6 | 20.0 | 36.1 | 37.9 |
-| openssh | 14.5 | 26.1 | 22.2 | 103.1 | 112.7 |
+| apache | 18.9 | 28.8 | 28.4 | 67.1 | 70.2 |
+| linux | 12.3 | 19.6 | 20.0 | 36.1 | 37.8 |
+| openssh | 14.5 | 26.1 | 22.2 | 103.1 | 117.3 |
 
-On ten private web logs, the mean ratio is 41.5 for `logami -3`, 46.7 for `logami -9`, and 26.4 for `zstd -19`.
+On ten private web logs, the mean ratio is 41.5 for `logami -3`, 50.0 for `logami -9`, and 26.4 for `zstd -19`.
 
 If the lines of a log are all different, the ratio is near that of zstd.
 
@@ -51,9 +51,9 @@ The logs above also had a part in the development of logami. For results on othe
 
 ## Status
 
-The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. The program is not released at this time.
+The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. Version 0.1.0 of the program is complete (2026-12-26). `NEWS` shows its contents.
 
-The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. The compressed files were the same on the four systems. The tests of the last changes ran only on Linux.
+The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. In those tests, the compressed files were the same on the four systems. After that, the program changed. The tests of the last changes ran only on Linux.
 
 ## Install
 
@@ -169,7 +169,7 @@ logami -T 2 FILE           use two threads
 logami --recover FILE.lgm  decompress a file with damage
 ```
 
-The default number of threads is half of the CPUs, 8 at most. Each thread uses approximately 50 MB of memory. The compressed file is the same for each number of threads.
+The default number of threads is half of the CPUs, 8 at most. Each thread uses approximately 60 MB of memory for compression. Level 9 uses blocks of 64 MB, so each thread can use 200 MB or more. The compressed file is the same for each number of threads.
 
 logami always keeps the source file. For the full list of flags, refer to `logami --help` or to the manual page.
 
@@ -177,8 +177,9 @@ logami always keeps the source file. For the full list of flags, refer to `logam
 
 - Each block has a checksum of its source text. After decompression, the text must agree with that checksum, or logami stops with an error.
 - Checksums also find damage in the headers and in the compressed data.
-- `--recover` writes all good blocks of a file with damage and shows which blocks are lost. One damaged block causes the loss of 16 MB of text or less. The file contains a second copy of the dictionary for this.
+- `--recover` writes all good blocks of a file with damage and shows which blocks are lost. One damaged block causes the loss of 16 MB of text or less, or 64 MB with level 9. The file contains a second copy of the dictionary for this.
 - The decoder does a check of each length, count, and ID before it uses it.
+- The decompression has a memory limit, so a hostile file cannot use all the memory. The default is 2048 MB, or 256 MB for each thread if this is more. `--memory` changes it. If the blocks do not fit, logami uses fewer threads.
 
 ## Development
 

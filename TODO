@@ -3,8 +3,28 @@ logami TODO list
 
 Short-term:
 -----------
-* None
+* Test the last changes of version 0.1.0 on Windows, macOS, and FreeBSD
 
 Long-term:
 ----------
-* Read only the blocks of a time range
+* An index of compressed files, and a search function that uses it (the next
+  feature). The example is logpi with its search program spi:
+  https://github.com/rondilley/logpi
+  - Goal: find all lines with a value, for example an address, and write only
+    these lines. Do not decompress the full file.
+  - Start with the fields that logpi indexes: IPv4, IPv6, and MAC addresses.
+    logami has a field type for each of them. Then add numbers, UUIDs, and
+    strings.
+  - The columns contain the values of each field, but they are not a full index.
+    Without an index, a search must decompress the columns of each block.
+    An index must show which blocks, and possibly which lines, contain a value.
+  - A value can also be in other places: in the constant text of a template (a
+    field with only one value), in a string (quoted text), in a raw line, and in
+    a PLAIN block. The search must find it there also.
+  - Decide: an index in a second file, as the .lpi file of logpi, or in the .lgm
+    file. The second file does not change format version 1.
+  - Decide: make the index during compression, or subsequently from a .lgm file.
+  - Measure: the size of the index, the time to make it, and the search time.
+    Compare them with logpi and spi, and with "logami -dc FILE | grep".
+* Read only the blocks of a time range. The block headers contain the first line
+  time. This can be a part of the search.

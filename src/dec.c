@@ -21,10 +21,15 @@ void dict_free(Dict *d) { tset_free(&d->ts); buf_free(&d->sbytes); free(d->soff)
 
 void dec_init(Dec *d) {
     memset(d, 0, sizeof *d);
-    d->val = xrealloc(NULL, 8);                             /* never NULL, also without values */
     d->day.day = INT64_MIN;
 }
-void dec_free(Dec *d) { free(d->val); free(d->tid); free(d->loc); free(d->v6); free(d->row); free(d->cls); free(d->miss); memset(d, 0, sizeof *d); }
+void dec_drop(Dec *d) {
+    Mem *m[] = { &d->loc, &d->val, &d->tid, &d->row, &d->cls, &d->miss, &d->table, &d->v6 };
+    for (size_t i = 0; i < sizeof m / sizeof *m; i++) mem_drop(&d->q, m[i]);
+}
+void dec_free(Dec *d) { dec_drop(d); memset(d, 0, sizeof *d); }
+static const char too_much[] = "a block needs too much memory";
+#define ROOM(m, n) mem_room(&d->q, &d->m, n)
 
 static inline int vint(Cur *c, u64 *v) {
     const u8 *p = c->p;
@@ -55,6 +60,7 @@ int dict_room(Dict *d, const Cur in[NSTREAM], int move) {
     return 1;
 }
 
+const char dict_large[] = "the dictionary is too large";
 const char *dict_add(Dict *d, const Cur in[NSTREAM]) {
     Cur t = in[S_TDEF], l = in[S_SLEN], b = in[S_SBYTES];
     while (t.p < t.e) {
@@ -62,12 +68,12 @@ const char *dict_add(Dict *d, const Cur in[NSTREAM]) {
         size_t n = tset_add(&d->ts, t.p, left(&t));
         if (!n) FAIL("bad template definition");
         t.p += n;
-        if (dict_cost(&d->ts, d->ns, d->sbytes.n) > d->max_dict) FAIL("the dictionary is too large");
+        if (dict_cost(&d->ts, d->ns, d->sbytes.n) > d->max_dict) FAIL(dict_large);
     }
     while (l.p < l.e) {
         u64 n;
         if (!vint(&l, &n) || !n || n > left(&b)) FAIL("bad string length");
-        if (dict_cost(&d->ts, d->ns + 1, d->sbytes.n + n) > d->max_dict) FAIL("the dictionary is too large");
+        if (dict_cost(&d->ts, d->ns + 1, d->sbytes.n + n) > d->max_dict) FAIL(dict_large);
         if (d->ns + 2 > d->scap) { d->scap *= 2; d->soff = xrealloc(d->soff, d->scap * sizeof *d->soff); }
         buf_put(&d->sbytes, b.p, n); b.p += n;
         d->soff[++d->ns] = (u32)d->sbytes.n;
@@ -90,8 +96,8 @@ static inline int value(Dec *d, Ctx *x, u8 ty, int st, u64 *v) {
     Cur *c = &x->s[S_ADDR];
     if (left(c) < w) return 0;
     if (w == 16) {
-        if (((size_t)x->v6n + 1) * 16 > d->v6cap) { d->v6cap = d->v6cap * 2 + 4096; d->v6 = xrealloc(d->v6, d->v6cap); }
-        memcpy(d->v6 + (size_t)x->v6n * 16, c->p, 16);
+        if (!x->v6n && !ROOM(v6, left(c))) return 0;       /* one time: for all addresses that can follow */
+        memcpy((u8 *)d->v6.p + (size_t)x->v6n * 16, c->p, 16);
         *v = x->v6n++;
     } else {
         u64 r = 0;
@@ -136,8 +142,8 @@ static const char *values(Dec *d, Ctx *x, u8 ty, u8 e, u64 *v, u32 m) {
     case E_TABLE: {
         u64 n, k; Cur *r = &x->s[S_RANK];
         if (!vint(c, &n) || !n || n > m) FAIL("bad value table");
-        if (d->loccap < n * 8) { d->loccap = n * 8; d->loc = xrealloc(d->loc, d->loccap); }
-        u64 *tb = d->loc;
+        if (!ROOM(table, n * 8)) FAIL(too_much);
+        u64 *tb = d->table.p;
         if (ty == F_STR || addr_width(ty) == 16) { for (u64 i = 0; i < n; i++) if (!value(d, x, ty, st, tb + i)) FAIL("bad column value"); }
         else {
             u64 p = 0, bad = 0;
@@ -155,9 +161,8 @@ static const char *values(Dec *d, Ctx *x, u8 ty, u8 e, u64 *v, u32 m) {
         const u8 *p = c->p;
         c->p += (size_t)w * m;
         if (w == 16) {
-            size_t need = ((size_t)x->v6n + m) * 16;
-            if (need > d->v6cap) { d->v6cap = need + need / 2; d->v6 = xrealloc(d->v6, d->v6cap); }
-            u8 *a = d->v6 + (size_t)x->v6n * 16;
+            if (!x->v6n && !ROOM(v6, (size_t)(c->e - p))) FAIL(too_much);
+            u8 *a = (u8 *)d->v6.p + (size_t)x->v6n * 16;
             for (u32 b = 0; b < 16; b++) for (u32 i = 0; i < m; i++) a[(size_t)i * 16 + b] = *p++;
             for (u32 i = 0; i < m; i++) v[i] = x->v6n++;
         } else {
@@ -187,7 +192,7 @@ static const Local *source(const Dec *d, Ctx *x, u8 ty, u32 *k) {
     u64 back;
     if (!vint(&x->s[S_REL], &back) || !back || back > x->ncol) return NULL;
     u32 c = x->ncol - (u32)back, a = 1, b = x->cur;
-    if (d->cls[c] != class_of(ty)) return NULL;
+    if (((const u8 *)d->cls.p)[c] != class_of(ty)) return NULL;
     while (a < b) { u32 h = (a + b + 1) / 2; if (x->loc[h].col0 <= c) a = h; else b = h - 1; }   /* the last with col0 <= c */
     c -= x->loc[a].col0;
     const Tmpl *t = x->loc[a].t;
@@ -195,16 +200,13 @@ static const Local *source(const Dec *d, Ctx *x, u8 ty, u32 *k) {
     return x->loc + a;
 }
 
-static void add_class(Dec *d, Ctx *x, u8 ty) {
-    if (d->clscap <= x->ncol) { d->clscap = d->clscap * 2 + 256; d->cls = xrealloc(d->cls, d->clscap); }
-    d->cls[x->ncol++] = class_of(ty);
-}
+static void add_class(Dec *d, Ctx *x, u8 ty) { ((u8 *)d->cls.p)[x->ncol++] = class_of(ty); }
 
 static const char *column(Dec *d, Ctx *x, u8 ty, u64 *v, u32 m) {
     if (x->s[S_ENC].p == x->s[S_ENC].e) FAIL("no column encoding");
     const u8 e = *x->s[S_ENC].p++, rel = e >> 5;
     const Local *l = x->loc + x->cur, *s;
-    const char *err; u32 k; u64 z;
+    const char *err; u32 k; u64 z = 0;
     switch (rel) {
     case R_NONE: err = values(d, x, ty, e, v, m); break;
     case R_TIME: {
@@ -224,13 +226,13 @@ static const char *column(Dec *d, Ctx *x, u8 ty, u64 *v, u32 m) {
     case R_LINK: {
         if (!(s = source(d, x, ty, &k))) FAIL("bad relation");
         const u64 *w = s->v + (size_t)s->cnt * k, *q;
-        const u32 *a = d->row + l->row0, *b = d->row + s->row0, n = s->cnt;
+        const u32 *row = d->row.p, *a = row + l->row0, *b = row + s->row0, n = s->cnt;
         Cur *c = &x->s[S_LINK], c0 = *c;
         u32 miss = 0;
         for (u32 i = 0; i < m; i++) { if (!vint(c, &z)) FAIL("bad link"); miss += !z; }
-        if (d->misscap < miss) { d->misscap = miss; free(d->miss); d->miss = xrealloc(NULL, (size_t)miss * 8); }
-        if ((err = values(d, x, ty, e & 31, d->miss, miss))) return err;
-        q = d->miss;
+        if (!ROOM(miss, (size_t)miss * 8 + 8)) FAIL(too_much);
+        if ((err = values(d, x, ty, e & 31, d->miss.p, miss))) return err;
+        q = d->miss.p;
         /* cur: the number of source lines up to this line. The search is for a source with many more lines. */
         for (u32 i = 0, cur = 0; i < m; i++) {
             if (n / 16 > m) { u32 h = n; while (cur < h) { u32 g = (cur + h) / 2; if (b[g] <= a[i]) cur = g + 1; else h = g; } }
@@ -338,7 +340,7 @@ static const char *sequence(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u3
     return NULL;
 }
 
-static inline i64 floor_day(i64 s) { i64 d = s / 86400; return d - (s % 86400 < 0); }
+static inline i64 floor_day(i64 s) { return likely(s >= 0) ? (i64)((u64)s / 86400) : -(i64)((u64)-s + 86399) / 86400; }
 
 const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl, i64 first, u8 *out, const u8 *cmp) {
     Ctx x; const char *err;
@@ -349,29 +351,29 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
     if ((size_t)(in[S_IBYTES].e - in[S_IBYTES].p) >> 31) FAIL("too many string bytes");
 
     size_t lneed = (nt + 1) * sizeof(Local);
-    Local *loc = xrealloc(NULL, lneed);
-#define BAD(m) do { err = m; goto done; } while (0)
+    if (!ROOM(loc, lneed) || !ROOM(tid, (size_t)lines * 4)) FAIL(too_much);
+    Local *loc = d->loc.p;
+#define BAD(m) return m
     memset(loc, 0, lneed);
     for (u64 i = 1; i <= nt; i++) {
         if (!vint(&x.s[S_TTAB], &v) || v >= d->k.ts.n) BAD("bad template ID");
         loc[i].t = d->k.ts.t + v;
     }
-    if (d->tidcap < lines) { d->tidcap = lines; d->tid = xrealloc(d->tid, d->tidcap * sizeof *d->tid); }
-    u32 *tid = d->tid;
+    u32 *tid = d->tid.p;
     for (u32 i = 0; i < lines; i++) {
         if (!vint(&x.s[S_TID], &v) || v > nt) BAD("bad line template");
         tid[i] = (u32)v; loc[v].cnt++;
     }
     /* Each field writes one byte or more. Thus the source size is a limit for the number of values. */
-    u64 text = lines - (u32)no_nl, nval = 0; int have = 0;
+    u64 text = lines - (u32)no_nl, nval = 0, ncol = 0; int have = 0;
     for (u64 i = 1; i <= nt; i++) {
         if (!loc[i].cnt) BAD("a template does not occur");
-        text += (u64)loc[i].cnt * loc[i].t->minlen; nval += (u64)loc[i].cnt * loc[i].t->nval;
+        text += (u64)loc[i].cnt * loc[i].t->minlen; nval += (u64)loc[i].cnt * loc[i].t->nval; ncol += loc[i].t->nval;
         if (text > raw) BAD("the block has too much text");
         have |= loc[i].t->lt >= 0;
     }
-    if (d->valcap < nval) { free(d->val); d->valcap = nval; d->val = xrealloc(NULL, nval * 8); }
-    u64 *vp = d->val;
+    if (!ROOM(val, nval * 8 + 8) || !ROOM(cls, ncol + 1)) BAD(too_much);
+    u64 *vp = d->val.p;
     const i64 base = have ? first : 0;                     /* the first line time of the block */
     if (!TIME_OK(base) || (!have && first)) BAD("bad line time");
     for (u64 i = 1; i <= nt; i++) { loc[i].v = vp; vp += (size_t)loc[i].cnt * loc[i].t->nval; }
@@ -414,12 +416,13 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
         }
     }
     const int infrac = x.s[S_FRAC].p != x.s[S_FRAC].e;
-    if (infrac && (err = fractions(&x, &d->k.ts, loc, nt, tid, lines))) goto done;
-    if (x.s[S_SEQ].p != x.s[S_SEQ].e && (err = sequence(&x, &d->k.ts, loc, nt, tid, lines))) goto done;
+    if (infrac && (err = fractions(&x, &d->k.ts, loc, nt, tid, lines))) return err;
+    if (x.s[S_SEQ].p != x.s[S_SEQ].e && (err = sequence(&x, &d->k.ts, loc, nt, tid, lines))) return err;
     if (x.s[S_LINK].p != x.s[S_LINK].e) {
-        if (d->rowcap < lines) { d->rowcap = lines; free(d->row); d->row = xrealloc(NULL, (size_t)lines * 4); }
+        if (!ROOM(row, (size_t)lines * 4)) BAD(too_much);
+        u32 *row = d->row.p;
         for (u32 i = 1, at = 0; i <= nt; i++) { loc[i].row0 = at; at += loc[i].cnt; }
-        for (u32 i = 0; i < lines; i++) if (tid[i]) { Local *l = loc + tid[i]; d->row[l->row0 + l->next++] = i; }
+        for (u32 i = 0; i < lines; i++) if (tid[i]) { Local *l = loc + tid[i]; row[l->row0 + l->next++] = i; }
         for (u64 i = 1; i <= nt; i++) loc[i].next = 0;
     }
     x.loc = loc; x.nloc = (u32)nt; x.ncol = 0;
@@ -431,9 +434,9 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
             if (loc[i].seq == c + 1) {                      /* the values are here. The column can be a source. */
                 x.s[S_ENC].p++;
                 add_class(d, &x, o->type);
-                if ((err = range(o, vp, m))) goto done;
+                if ((err = range(o, vp, m))) return err;
             } else if ((int)c != t->lt) {
-                if ((err = column(d, &x, o->type, vp, m)) || (err = range(o, vp, m))) goto done;
+                if ((err = column(d, &x, o->type, vp, m)) || (err = range(o, vp, m))) return err;
             }
             vp += m; c++;
             if (o->type == F_TIME && o->b) {                /* the fraction column */
@@ -443,7 +446,7 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
                     vp += m; c++;
                     continue;
                 }
-                if ((err = column(d, &x, F_DEC, vp, m))) goto done;
+                if ((err = column(d, &x, F_DEC, vp, m))) return err;
                 u64 hi = pow10tab[o->b], bad = 0;
                 for (u32 k = 0; k < m; k++) bad |= vp[k] >= hi;
                 if (bad) BAD("a value does not fit its width");
@@ -455,6 +458,7 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
         u8 *o = out, *lim = out + raw;
         const u8 *def = d->k.ts.def.p;
         const Op *ops = d->k.ts.ops;
+        const u8 *v6 = d->v6.p;
         for (u32 i = 0; i < lines; i++) {
             Local *l = loc + tid[i];
             if (!tid[i]) {
@@ -481,8 +485,8 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
                     case F_HEXL: o = hex_render(o, v, p->a, 0); break;
                     case F_HEXU: o = hex_render(o, v, p->a, 1); break;
                     case F_IPV4: o = ipv4_render(o, (u32)v); break;
-                    case F_UUID: o = uuid_render(o, d->v6 + v * 16, p->a); break;
-                    case F_IPV6: o = ipv6_render(o, d->v6 + v * 16); break;
+                    case F_UUID: o = uuid_render(o, v6 + v * 16, p->a); break;
+                    case F_IPV6: o = ipv6_render(o, v6 + v * 16); break;
                     case F_MAC: o = mac_render(o, v, p->a, p->b); break;
                     case F_STR: {
                         const u8 *s; size_t n;
@@ -527,9 +531,6 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
         if (o != lim) BAD("the block has the wrong length");
     }
     for (int i = S_TTAB; i < NSTREAM; i++) if (x.s[i].p != x.s[i].e) BAD("a stream has too many bytes");
-    err = NULL;
-done:
-    free(loc);
-    return err;
+    return NULL;
 #undef BAD
 }

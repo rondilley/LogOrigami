@@ -6,12 +6,12 @@ The work started on Windows 11. The Linux ratios of the first six logs agree wit
 
 ## Result
 
-- **Six logs that had no part in the work on logami:** `logami -9` has a mean ratio of 77.0, and DeLog has 72.7. `logami -9` is better on four of the six logs. DeLog is better on HDFS and Windows. Use this result to compare the programs. The other two groups of logs give logami an advantage.
-- **Web logs:** on ten private Apache access logs, `logami -9` has a mean ratio of 46.7, and the best variant of DeLog has 38.2. These logs had an effect on logami.
-- On eight logs that had an effect on logami after its first development, `logami -9` has a mean ratio of 61.6, and DeLog has 52.0. `logami -9` is better on seven of these logs. On HPC, the two are almost equal: the difference is less than the usual change of DeLog between runs.
+- **Six logs that had no part in the work on logami:** in the first test, `logami -9` had a mean ratio of 77.0, and DeLog had 72.7. Use this result to compare the programs. With the subsequent changes, `logami -9` has 87.8. That value is not neutral, because the results of these logs started the changes.
+- **Web logs:** on ten private Apache access logs, `logami -9` has a mean ratio of 50.0, and the best variant of DeLog has 38.2. These logs had an effect on logami.
+- On eight logs that had an effect on logami after its first development, `logami -9` has a mean ratio of 65.0, and DeLog has 52.0. `logami -9` is better on all eight logs. On HPC, the two are almost equal: the difference is less than the usual change of DeLog between runs.
 - DeLog has regular expressions for each of these public logs. It selects them by the name of the log. Without them, its ratio is 44.7, and `logami -9` is better on all eight logs.
 - On the nine logs from the development of logami, `logami -9` is better than DeLog on all nine. Do not use these logs to compare the programs.
-- `logami -3` compresses 8 times faster than DeLog. Its ratio is 8% higher on the eight logs, and 4% lower on the six logs.
+- `logami -3` compresses 9 to 14 times faster than DeLog. Its ratio is 8% higher on the eight logs, and 1% higher on the six logs.
 - Denum is not lossless on these logs.
 
 ## Ratio
@@ -20,28 +20,30 @@ The values show how many times smaller the compressed file is. The means are geo
 
 | Log | MB | logami -3 | logami -9 | DeLog | DeLog, no rules | DeLog-L | Denum (loses data) | LogLite + xz | CLP -19 | zstd -19 | xz -9 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Proxifier | 2.5 | 31.7 | 34.0 | 31.1 | 26.4 | 27.0 | 27.2 | 16.8 | 12.1 | 21.0 | 21.1 |
-| Zookeeper | 10.4 | 167.3 | 194.2 | 156.8 | 136.1 | 86.0 | 136.1 | 59.4 | 45.1 | 39.0 | 29.6 |
-| Mac | 16.9 | 49.7 | 53.9 | 46.6 | 40.6 | 42.5 | 40.1 | 26.2 | 16.9 | 26.8 | 24.5 |
-| HealthApp | 23.5 | 63.9 | 70.9 | 53.2 | 45.5 | 34.4 | 44.9 | 17.0 | 16.4 | 16.4 | 15.7 |
-| HPC | 33.6 | 40.6 | 45.0 | 44.7 | 44.6 | 27.3 | 44.8 | 20.5 | 19.2 | 17.0 | 19.8 |
-| OpenStack | 61.4 | 28.3 | 29.8 | 23.5 | 23.2 | 21.5 | 21.9 | 16.6 | 15.2 | 16.2 | 15.6 |
-| Hadoop | 48.6 | 94.1 | 103.9 | 79.5 | 62.4 | 67.5 | 82.6 | 40.4 | 32.9 | 42.8 | 38.1 |
-| BGL, first 100 MB | 100.0 | 54.0 | 59.2 | 53.5 | 37.4 | 37.8 | 39.1 | 29.7 | 13.4 | 22.6 | 23.2 |
-| **Mean, 8 new logs** | | 56.1 | 61.6 | 52.0 | 44.7 | 38.7 | 46.3 | 25.5 | 19.3 | 23.6 | 22.5 |
-| **Mean, 9 development logs** | | 52.8 | 57.5 | 43.4 | 38.0 | 35.5 | 38.9 | 24.7 | 18.1 | 22.7 | 21.2 |
+| Proxifier | 2.5 | 31.7 | 33.9 | 31.1 | 26.4 | 27.0 | 27.2 | 16.8 | 12.1 | 21.0 | 21.1 |
+| Zookeeper | 10.4 | 167.2 | 196.9 | 156.8 | 136.1 | 86.0 | 136.1 | 59.4 | 45.1 | 39.0 | 29.6 |
+| Mac | 16.9 | 49.7 | 66.9 | 46.6 | 40.6 | 42.5 | 40.1 | 26.2 | 16.9 | 26.8 | 24.5 |
+| HealthApp | 23.5 | 64.3 | 74.5 | 53.2 | 45.5 | 34.4 | 44.9 | 17.0 | 16.4 | 16.4 | 15.7 |
+| HPC | 33.6 | 40.6 | 45.2 | 44.7 | 44.6 | 27.3 | 44.8 | 20.5 | 19.2 | 17.0 | 19.8 |
+| OpenStack | 61.4 | 28.3 | 30.5 | 23.5 | 23.2 | 21.5 | 21.9 | 16.6 | 15.2 | 16.2 | 15.6 |
+| Hadoop | 48.6 | 94.2 | 116.8 | 79.5 | 62.4 | 67.5 | 82.6 | 40.4 | 32.9 | 42.8 | 38.1 |
+| BGL, first 100 MB | 100.0 | 54.0 | 60.0 | 53.5 | 37.4 | 37.8 | 39.1 | 29.7 | 13.4 | 22.6 | 23.2 |
+| **Mean, 8 new logs** | | 56.2 | 65.0 | 52.0 | 44.7 | 38.7 | 46.3 | 25.5 | 19.3 | 23.6 | 22.5 |
+| **Mean, 9 development logs** | | 52.8 | 58.7 | 43.4 | 38.0 | 35.5 | 38.9 | 24.7 | 18.1 | 22.7 | 21.2 |
 
 The results for the six logs that had no part in the work are the first 100 MB of each log:
 
 | Log | logami -3 | logami -9 | DeLog | DeLog, no rules | DeLog-L | Denum (loses data) | LogLite + xz | CLP -19 | zstd -19 | xz -9 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| HDFS | 21.0 | 22.0 | 30.3 | 24.1 | 28.7 | 27.0 | 13.0 | 19.4 | 15.8 | 15.6 |
-| HDFS, second log | 101.0 | 112.0 | 87.1 | 87.1 | 61.8 | 54.3 | 37.2 | 30.1 | 29.2 | 24.9 |
-| Spark | 78.4 | 86.0 | 55.8 | 47.5 | 45.2 | 48.6 | 32.0 | 31.7 | 25.1 | 24.1 |
-| Thunderbird | 67.2 | 76.7 | 61.3 | 54.0 | 56.5 | 49.2 | 30.3 | 27.3 | 25.4 | 23.6 |
-| Windows | 358.8 | 400.6 | 536.1 | 494.7 | 482.2 | 483.6 | 366.5 | 262.6 | 267.4 | 193.8 |
-| Android | 28.7 | 32.0 | 30.5 | 29.5 | 28.8 | 33.6 | 20.4 | 30.1 | 22.9 | 20.8 |
-| **Mean, 6 logs** | 69.7 | 77.0 | 72.7 | 65.4 | 63.1 | 62.1 | 39.0 | 39.8 | 34.8 | 31.0 |
+| HDFS | 29.0 | 32.3 | 30.3 | 24.1 | 28.7 | 27.0 | 13.0 | 19.4 | 15.8 | 15.6 |
+| HDFS, second log | 101.0 | 114.0 | 87.1 | 87.1 | 61.8 | 54.3 | 37.2 | 30.1 | 29.2 | 24.9 |
+| Spark | 78.4 | 86.3 | 55.8 | 47.5 | 45.2 | 48.6 | 32.0 | 31.7 | 25.1 | 24.1 |
+| Thunderbird | 67.2 | 77.8 | 61.3 | 54.0 | 56.5 | 49.2 | 30.3 | 27.3 | 25.4 | 23.6 |
+| Windows | 358.8 | 529.8 | 536.1 | 494.7 | 482.2 | 483.6 | 366.5 | 262.6 | 267.4 | 193.8 |
+| Android | 28.7 | 34.9 | 30.5 | 29.5 | 28.8 | 33.6 | 20.4 | 30.1 | 22.9 | 20.8 |
+| **Mean, 6 logs** | 73.6 | 87.8 | 72.7 | 65.4 | 63.1 | 62.1 | 39.0 | 39.8 | 34.8 | 31.0 |
+
+The first test, before the changes from these logs, gave these ratios for `logami -9`: 22.0, 112.0, 86.0, 76.7, 400.6, and 32.0. With the changes, DeLog is better only on Windows, by 1%.
 
 DeLog has rules for five of these six logs. It has no rules for the second HDFS log.
 
@@ -56,7 +58,7 @@ The eight new logs are not fully new, because six changes of logami came from fi
 
 The changes for more time formats and for fractions together changed the ratio of `logami -9` from 49.4 to 70.9 for HealthApp, and from 50.1 to 59.2 for BGL. The change for fractions also helped Zookeeper, Hadoop, and OpenStack, which use known time formats.
 
-Of the eight logs, Zookeeper, Mac, and Hadoop show less of this effect. No change came from these three logs. Their mean is 102.9 for `logami -9` and 83.4 for DeLog.
+Of the eight logs, Zookeeper, Mac, and Hadoop show less of this effect. No change came from these three logs. Their mean is 115.5 for `logami -9` and 83.4 for DeLog.
 
 ## Web logs
 
@@ -65,7 +67,7 @@ These are the access logs of ten private web sites. The logs are not public. The
 | Program | Mean ratio |
 |---|---|
 | logami -3 | 41.5 |
-| logami -9 | 46.7 |
+| logami -9 | 50.0 |
 | DeLog | 31.3 |
 | DeLog-L | 38.2 |
 | Denum (loses data) | 25.6 |
@@ -80,41 +82,41 @@ The encoder can store a quoted text as one string. It selects the method for eac
 
 ## Speed and memory
 
-These values are for the eight new logs together (297 MB). The speed is source bytes for each second of elapsed time, with four threads. CLP and LogLite use one thread. The values for logami and DeLog are from 2026-12-26, with all changes. The other values are from 2026-12-25.
+These values are for the eight new logs together (297 MB). The speed is source bytes for each second of elapsed time, with four threads. CLP and LogLite use one thread. The values are from 2026-12-26. The logami values are from the last version. The other values are from one sequence of runs before it.
 
 | Program | Compress MB/s | Decompress MB/s | Compress memory MB | Decompress memory MB |
 |---|---|---|---|---|
-| logami -3 | 424 | 796 | 272 | 132 |
-| logami -9 | 134 | 728 | 326 | 132 |
-| DeLog | 49 | 178 | 535 | 182 |
-| DeLog-L | 42 | 317 | 587 | 152 |
-| Denum | 28 | 318 | 370 | 17 |
-| LogLite + xz | 21 | 155 | 685 | 174 |
-| CLP -3 | 162 | 403 | 178 | 202 |
-| CLP -19 | 9 | 328 | 266 | 206 |
-| zstd -19 | 5 | 1142 | 345 | 13 |
-| xz -9 | 7 | 367 | 727 | 166 |
+| logami -3 | 496 | 1020 | 326 | 141 |
+| logami -9 | 147 | 730 | 576 | 207 |
+| DeLog | 50 | 183 | 543 | 193 |
+| DeLog-L | 43 | 336 | 587 | 158 |
+| Denum | 29 | 318 | 369 | 17 |
+| LogLite + xz | 22 | 159 | 685 | 174 |
+| CLP -3 | 167 | 378 | 179 | 202 |
+| CLP -19 | 9 | 377 | 266 | 206 |
+| zstd -19 | 5 | 1217 | 346 | 13 |
+| xz -9 | 7 | 368 | 727 | 166 |
 
-The times include the start of the sandbox, which has a larger effect on the fast programs. Without the sandbox, `logami -3` compresses at 688 MB/s and decompresses at 2674 MB/s.
+The times include the start of the sandbox and the write to a file in memory. These have a larger effect on the fast programs. Without the two, `logami -3` compresses at 778 MB/s and decompresses at 3063 MB/s.
 
-These values are for the six logs that had no part in the work (600 MB), with all changes:
-
-| Program | Compress MB/s | Decompress MB/s | Compress memory MB | Decompress memory MB |
-|---|---|---|---|---|
-| logami -3 | 716 | 1229 | 293 | 124 |
-| logami -9 | 148 | 1229 | 372 | 124 |
-| DeLog | 80 | 294 | 717 | 275 |
-| DeLog-L | 79 | 607 | 756 | 218 |
-| CLP -3 | 257 | 551 | 101 | 107 |
-
-These values are for four of the web logs (353 MB), with all changes:
+These values are for the six logs that had no part in the work (600 MB):
 
 | Program | Compress MB/s | Decompress MB/s | Compress memory MB | Decompress memory MB |
 |---|---|---|---|---|
-| logami -3 | 771 | 984 | 166 | 101 |
-| logami -9 | 119 | 982 | 197 | 100 |
-| DeLog | 60 | 171 | 858 | 422 |
-| DeLog-L | 70 | 411 | 778 | 258 |
+| logami -3 | 763 | 1373 | 348 | 137 |
+| logami -9 | 172 | 1110 | 516 | 176 |
+| DeLog | 80 | 287 | 717 | 283 |
+| DeLog-L | 79 | 606 | 756 | 232 |
+| CLP -3 | 251 | 551 | 101 | 107 |
+
+These values are for four of the web logs (353 MB):
+
+| Program | Compress MB/s | Decompress MB/s | Compress memory MB | Decompress memory MB |
+|---|---|---|---|---|
+| logami -3 | 868 | 1144 | 231 | 112 |
+| logami -9 | 171 | 863 | 308 | 149 |
+| DeLog | 61 | 172 | 859 | 433 |
+| DeLog-L | 70 | 411 | 772 | 256 |
 
 ## Data loss
 
@@ -130,32 +132,17 @@ The Denum program is the version in the DeLog repository. The authors of Denum w
 
 ## Where logami can become better
 
-- **Size of the blocks:** logami compresses each block of 16 MB alone. Larger blocks help logs that contain the same text again after a long time. The table below shows the effect.
-- **HDFS:** the block numbers, for example `blk_-1608999687919862906`, are 67% of the output. There are 44,030 different numbers, and each occurs approximately 16 times, in different templates. logami stores a number again for each template. A model with one list of numbers for the full block gives a ratio of approximately 34.
+- **HDFS:** each block number, for example `blk_-1608999687919862906`, occurs approximately 16 times. Three changes of the encoder on 2026-12-26 changed the ratio of `logami -9` from 22.0 to 32.3: references to lines at each distance, larger value tables, and a better estimate of the number of different values.
 - **HPC:** the lines are not in time sequence, and the times are the largest part of the output. The time usually changes in the same direction as the event number. A method that uses this can save approximately 2%, but only for this log.
 - **OpenStack:** UUIDs are the largest part of the output. A new random UUID has 122 random bits, so no program can store it in less than 15.25 bytes.
 
-The ratios of `logami -9` with larger blocks are:
-
-| Log | 16 MB (now) | 64 MB | One block | DeLog |
-|---|---|---|---|---|
-| HDFS | 22.0 | 22.3 | 22.3 | 30.3 |
-| HDFS, second log | 112.0 | 114.9 | 116.8 | 87.1 |
-| Spark | 86.0 | 86.8 | 87.6 | 55.8 |
-| Thunderbird | 76.7 | 79.2 | 79.8 | 61.3 |
-| Windows | 400.6 | 538.3 | 722.3 | 536.1 |
-| Android | 32.0 | 35.5 | 42.7 | 30.5 |
-| **Mean** | 77.0 | 83.4 | 90.9 | 72.7 |
-
-The format permits blocks of 64 MB, but not one block of 100 MB. Larger blocks use more memory for each thread, and a file gives work to fewer threads.
-
-For web logs, the effect of 64 MB blocks is not constant. Of the five largest web logs, four became 7% to 22% smaller, and one became 5% larger. The cause is not known.
+`logami -9` uses blocks of 64 MB, the maximum of the format. A test with one block for each log gave a mean of 90.9 for the six logs, before the change for HDFS. Larger blocks use more memory for each thread, and a file gives work to fewer threads. In an earlier test, one web log became 5% larger with 64 MB blocks. In the last test, no log of more than 40 MB is larger.
 
 ## Limits of this comparison
 
 - LogReducer did not operate with Python 3.14 and pandas 3.0. It made empty archives, so it has no results here.
 - LogShrink did not run. The public repository of LogPrism is empty.
-- DeLog and Denum compress blocks of 100,000 lines, as their authors recommend. logami uses blocks of 16 MB.
+- DeLog and Denum compress blocks of 100,000 lines, as their authors recommend. logami uses blocks of 16 MB, or 64 MB for `-9`.
 - CLP stores data for searches. Its purpose is not only a small file.
 - The BGL log and the six logs that had no part in the work are only the first 100 MB.
 - The ratios of DeLog and Denum change by less than 2% between runs.

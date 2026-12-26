@@ -78,13 +78,22 @@ Keep the source files. This is always so. The option is here because other compr
 .TP
 .BR \-1 " .. " \-9 ", " \-\-fast ", " \-\-best
 Compression level. 1 is the fastest and 9 is the smallest. The default is 3.
+Level 9 uses blocks of 64 MB, and thus more memory. The other levels use blocks of 16 MB.
 .TP
 .BR \-T ", " \-\-threads " \fIN\fR"
 Number of threads, from 1 to 256. 0 uses all CPUs.
 The default is half of the CPUs, with a maximum of 8.
-Each thread uses approximately 50 MB of memory.
+Each thread uses approximately 60 MB of memory.
+With level 9, a thread can use 200 MB or more.
 The compressed file is the same for each number of threads.
-A file of less than 16 MB uses one thread.
+A file of less than one block uses one thread.
+.TP
+.BR \-M ", " \-\-memory " \fIMB\fR"
+Limit for the memory of the decompression, in MB. 0 is no limit.
+The default is 2048, or 256 for each thread if this is more.
+If the blocks of all threads do not fit, logami uses fewer threads.
+One block can use 7/16 of the limit, and the dictionary can use 1/8.
+If a file needs more, logami stops with an error.
 .TP
 .BR \-v ", " \-\-verbose
 Show the compression ratio, the speed, and the maximum memory on the standard error.
@@ -143,7 +152,7 @@ writes the good blocks before the damage and then stops with an error.
 Use
 .B \-\-recover
 to get the good blocks after the damage also.
-A block contains 16 MB of source text or less.
+A block contains 16 MB of source text or less, or 64 MB with level 9.
 .SH BUGS
 Send reports to @PACKAGE_BUGREPORT@.
 .SH AUTHOR

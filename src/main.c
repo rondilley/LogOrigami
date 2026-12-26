@@ -37,7 +37,12 @@ static const char usage[] =
     "  -k, --keep          keep the source files (this is always so)\n"
     "  -1 .. -9            1 (--fast) is the fastest, 9 (--best) is the smallest. The default is 3.\n"
     "  -T, --threads N     number of threads (0 = all CPUs). The default is half of the CPUs, 8 at most.\n"
-    "                      The output does not change with N. Each thread uses about 50 MB.\n"
+    "                      The output does not change with N. Each thread uses about 60 MB,\n"
+    "                      or 200 MB and more with -9.\n"
+    "  -M, --memory MB     limit for the memory of the decompression (0 = no limit). The default is 2048,\n"
+    "                      or 256 for each thread if this is more."
+    " It uses fewer threads if necessary.\n"
+    "                      One block can use 7/16 of the limit.\n"
     "  -v, --verbose       show the ratio, the speed, and the memory. -v -v shows each stream.\n"
     "      --verify        for debugging: decode each block and compare it with the source\n"
     "  -h, --help          show this text\n"
@@ -50,7 +55,7 @@ static const char version[] =
 static const struct option longopt[] = {
     { "decompress", 0, NULL, 'd' }, { "test", 0, NULL, 't' }, { "stdout", 0, NULL, 'c' }, { "output", 1, NULL, 'o' },
     { "force", 0, NULL, 'f' }, { "keep", 0, NULL, 'k' }, { "fast", 0, NULL, '1' }, { "best", 0, NULL, '9' },
-    { "threads", 1, NULL, 'T' }, { "verbose", 0, NULL, 'v' }, { "help", 0, NULL, 'h' }, { "version", 0, NULL, 'V' },
+    { "threads", 1, NULL, 'T' }, { "memory", 1, NULL, 'M' }, { "verbose", 0, NULL, 'v' }, { "help", 0, NULL, 'h' }, { "version", 0, NULL, 'V' },
     { "verify", 0, NULL, 'y' }, { "recover", 0, NULL, 'r' },
     { NULL, 0, NULL, 0 } };
 
@@ -93,7 +98,7 @@ static void report(const char *name, const Stats *s, int decoded, int verbose, d
         if (s->sraw[i]) fprintf(stderr, "  %-18s %12llu %12llu %6.1f%%\n", sn[i], (unsigned long long)s->sraw[i], (unsigned long long)s->sz[i], 100.0 * (double)s->sz[i] / (double)s->out);
 }
 
-typedef struct { int dec, test, recover, to_stdout, force, verbose; const char *output; EncOpt enc; } Opt;
+typedef struct { int dec, test, recover, to_stdout, force, verbose; const char *output; u64 mem; EncOpt enc; } Opt;
 
 static int fail(const char *name, const char *why) { fprintf(stderr, "logami: %s: %s\n", name, why); return 1; }
 
@@ -135,7 +140,7 @@ static int one(const char *name, const Opt *o) {
     int std = !strcmp(name, "-"), bad;
     char path[4096] = "", err[256];
     const char *shown = std ? "stdin" : name, *dst = o->output;
-    struct stat a;
+    struct stat a, b;
     FILE *in = std ? stdin : fopen(name, "rb"), *out = NULL;
     Stats st;
     if (!in) {
@@ -168,12 +173,13 @@ static int one(const char *name, const Opt *o) {
     setvbuf(in, NULL, _IONBF, 0);                          /* the reads and writes are large */
     if (out) setvbuf(out, NULL, _IOFBF, 1 << 16);
     double t = o->verbose ? now(CLOCK_MONOTONIC) : 0, c = o->verbose ? now(CLOCK_PROCESS_CPUTIME_ID) : 0;
-    bad = o->recover ? lgm_recover(in, out, shown, &st, err) : o->dec || o->test ? lgm_decompress(in, out, o->enc.threads, &st, err) : lgm_compress(in, out, &o->enc, &st, err);
+    bad = o->recover ? lgm_recover(in, out, shown, o->mem, &st, err) : o->dec || o->test ? lgm_decompress(in, out, o->enc.threads, o->mem, &st, err) : lgm_compress(in, out, &o->enc, &st, err);
     if (bad) fail(shown, err);
     if (dst) {
+        const int file = !fstat(fileno(out), &b) && S_ISREG(b.st_mode);   /* not a device */
         if (fclose(out) && !bad) bad = fail(dst, strerror(errno));
         /* Good blocks are useful: keep an incomplete text, but not an incomplete .lgm file. */
-        if (bad && !o->dec) {
+        if (bad && !o->dec && file) {
 #ifdef _WIN32
             chmod(dst, 0666);                              /* unlink refuses a read-only file */
 #endif
@@ -192,7 +198,8 @@ int main(int argc, char **argv) {
     int c, bad = 0;
     enc_defaults(&o.enc);
     o.enc.threads = default_threads();
-    while ((c = getopt_long(argc, argv, "123456789cdfhktvVT:o:x:", longopt, NULL)) != -1) switch (c) {
+    o.mem = UINT64_MAX;
+    while ((c = getopt_long(argc, argv, "123456789cdfhktvVT:M:o:x:", longopt, NULL)) != -1) switch (c) {
     case 'c': o.to_stdout = 1; break;
     case 'd': o.dec = 1; break;
     case 'f': o.force = 1; break;
@@ -207,6 +214,12 @@ int main(int argc, char **argv) {
         o.enc.threads = n ? (int)n : cores();
         break;
     }
+    case 'M': {
+        char *e; long n = strtol(optarg, &e, 10);
+        if (*e || e == optarg || n < 0 || n > 1 << 24) { fputs("logami: -M must be 0 to 16777216\n", stderr); return 2; }
+        o.mem = (u64)n << 20;
+        break;
+    }
     case 'y': o.enc.verify = 1; break;
     case 'r': o.recover = o.dec = 1; break;
     case 'x': o.enc.fast = (unsigned)strtoul(optarg, NULL, 0) & FP_ALL; break;   /* tests: fast paths, bit mask */
@@ -216,6 +229,9 @@ int main(int argc, char **argv) {
     }
     if (o.output && argc - optind > 1) { fputs("logami: -o permits one source file only\n", stderr); return 2; }
     if (o.output && o.test) { fputs("logami: -t does not write a file: do not use -o\n", stderr); return 2; }
+    if (o.enc.level == 9) o.enc.block = BLOCK_LIMIT;       /* smaller output, more memory */
+    if (o.mem == UINT64_MAX) { o.mem = (u64)o.enc.threads * MEM_THREAD; if (o.mem < MEM_DEFAULT) o.mem = MEM_DEFAULT; }
+    mem_init(o.enc.threads, o.enc.block);
     if (optind == argc) return one("-", &o);
     for (; optind < argc; optind++) bad |= one(argv[optind], &o);
     return bad;

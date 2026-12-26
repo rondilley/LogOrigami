@@ -105,7 +105,7 @@ size_t tset_add(Tset *s, const u8 *p, size_t len) {
         }
         minlen += mn; maxfix += mx;
     }
-    if (minlen > BLOCK_LIMIT || (size_t)(q - p) > 2 * (size_t)TMPL_BYTES || maxfix > TMPL_BYTES + TMPL_FIELDS * 48u) goto bad;
+    if (minlen > BLOCK_LIMIT || (size_t)(q - p) > 2 * (size_t)TMPL_BYTES || maxfix > TMPL_MAXFIX) goto bad;
     if (s->n == s->cap) { s->cap = s->cap * 2 + 64; s->t = xrealloc(s->t, s->cap * sizeof *s->t); }
     s->t[s->n++] = (Tmpl){ .op = (u32)op0, .nop = (u32)(s->nop - op0), .nval = nval, .minlen = (u32)minlen, .maxfix = (u32)maxfix,
                            .lt = lt, .def = base, .deflen = (u32)(q - p), .keylen = key };

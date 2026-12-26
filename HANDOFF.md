@@ -1,6 +1,6 @@
 # Handoff: state of logami
 
-**Date:** 2026-12-26. **Status:** steps 1 to 4 of the plan and file format version 1 are complete. Step 5 (release) is open.
+**Date:** 2026-12-26. **Status:** version 0.1.0 is complete, with file format version 1. The owner closed it on this date.
 
 The comparison with other template compressors started on Windows and was completed on tars. The result is in `docs/COMPARISON.md`.
 
@@ -11,6 +11,10 @@ The comparison with other template compressors started on Windows and was comple
 3. `docs/FORMAT.md`: file format version 1.
 4. `docs/PLAN.md`: the design, the experiments, and the decisions.
 5. `tasks/todo.md`: the tasks that are done and open.
+
+## The second review (2026-12-26)
+
+Five external AIs and seven analysis tools examined the source. The report is `.ai-reviews/2026-12-26_0037_consolidated_review.md`. It found two heap overflows in the encoder. They are corrected, and the test corpus has inputs for them.
 
 ## Rules from the owner
 
@@ -50,14 +54,14 @@ Two rules apply to each change of the encoder:
 |---|---|
 | `make -s -f maint.mk -j16 all` | Development build, `build/SYSTEM/logami`. `sh tests/system.sh` shows SYSTEM, for example `linux-x86_64`. |
 | `make -f maint.mk check-full` | Lossless test of the sample logs and the test corpus, also with sanitizers |
-| `tests/cli.sh` | 116 command line tests |
+| `tests/cli.sh` | 133 command line tests |
 | `make -f maint.mk fuzz` | Fuzz tests |
 | `make -f maint.mk valgrind` | Memory errors and leaks. valgrind must be on the system. |
 | `python3 tests/bench/bench.py --logami build/linux-x86_64/logami --levels 1,3,9 --gate` | Benchmark |
 | `./configure && make && make benchmark` | System data and benchmark of this computer, in `docs/benchmarks/`. It operates without the sample logs. |
 | `./configure && make distcheck` | Release archive |
 
-The lossless test, `cli.sh`, `fuzz`, and `distcheck` gave satisfactory results on Linux on 2026-12-26. These tests include time layouts 6 to 9, the field types SIZE and UUID, streams 19 and 20, and text in quotation marks as one string. valgrind did not run with this code. Do not run other work at the same time as the benchmark.
+The lossless test, `cli.sh`, `fuzz`, and `distcheck` gave satisfactory results on Linux on 2026-12-26. These tests include time layouts 6 to 9, the field types SIZE and UUID, streams 19 and 20, and text in quotation marks as one string. valgrind ran with four small logs at levels 3 and 9, and found no errors. Do not run other work at the same time as the benchmark.
 
 `third_party/zstd` is not in git. `./bootstrap` uses the zstd library of the system, or downloads the zstd source. `make dist` must have the source: run `./bootstrap --bundled-zstd` first.
 
@@ -71,27 +75,29 @@ On FreeBSD 14.2 (amd64), `make check` and `make benchmark` gave satisfactory res
 - The sanitizer builds and the fuzz tests gave no errors. The build used `clang` directly, because `gmake` was not on the system.
 - `check-full` with the sample logs, `valgrind`, and `gprof` did not run.
 
-## Open work
+## Work after version 0.1.0
+
+Version 0.1.0 does not include this work. The first four items are the most important, because the last changes were tested only on Linux.
 
 1. Tests of time layouts 6 and 7 on macOS and FreeBSD. The Windows and Linux tests are complete.
 2. Tests of the field types SIZE and UUID, time layouts 8 and 9, and the streams for fractions and sequence numbers on Windows, macOS, and FreeBSD. The Linux tests are complete.
 3. Tests of quoted text as one string on Windows, macOS, and FreeBSD. The output must be the same as on Linux.
-4. A test with web logs from other servers. The change for quoted text used only the logs in `background/`.
-5. Comparison of the state machine with a version that uses only a table.
+4. Tests of the changes from the second review on Windows, macOS, and FreeBSD. `mem_init()` and the SSE2 code have an effect only on some systems.
+5. A test with web logs from other servers. The change for quoted text used only the logs in `background/`.
+6. Comparison of the state machine with a version that uses only a table.
 
 Possible work, only if the owner agrees:
 
-- Larger blocks for `-9`. One web log became 5% larger with 64 MB blocks, so the cause must be found first.
-- One list of large numbers for each block (HDFS). `docs/COMPARISON.md` has the measured effect of the two changes.
 - A better ratio for HPC. `docs/COMPARISON.md` has the known cause.
-- Memory pages of 2 MB for small logs: 6% to 15% faster, 10 to 20 MB more memory.
 - A build with a profile: 1% to 12% faster.
+- An index of compressed files, and a search function that uses it, as in `logpi`. The owner selected this as the next feature. `TODO` has the details.
 - Read only the blocks of a time range.
-- A second review by external AIs, for the code after the first review.
+- Less work for a log with a full dictionary. At this time, the encoder can parse such a block up to four times, one block after the other.
 
 ## Known limits
 
-- One damaged block causes the loss of 16 MB of text or less.
+- If one block needs more than 7/16 of the memory limit, the decoder refuses it. The default limit was sufficient for all test logs, and for nine artificial inputs with very short lines. `--memory` changes the limit.
+- One damaged block causes the loss of 16 MB of text or less, or 64 MB with level 9.
 - If the dictionary copy also has damage, `--recover` refuses the subsequent blocks that use the missing entries.
 - `--recover` must have a file, not a pipe, and it uses one thread.
 - This version refuses `.lgm` files from the draft formats.

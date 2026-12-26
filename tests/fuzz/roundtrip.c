@@ -20,7 +20,7 @@ static void same(const u8 *d, size_t n, const char *z, size_t zn) {
     char err[256], *p = NULL; size_t len; Stats s;
     FILE *in = fmemopen((void *)(uintptr_t)z, zn, "rb"), *out = open_memstream(&p, &len);
     if (!in || !out) die("no memory file");
-    if (lgm_decompress(in, out, threads, &s, err)) die(err);
+    if (lgm_decompress(in, out, threads, MEM_DEFAULT, &s, err)) die(err);
     fclose(in); fclose(out);
     if (len != n || (n && memcmp(p, d, n))) die("the text is not the same");
     free(p);

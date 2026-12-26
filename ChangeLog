@@ -1,3 +1,20 @@
+2026-12-26  Ron Dilley  <ron@rondilley.com>
+
+	* Version 0.1.0 is complete.
+	* lex_resume: corrected two heap overflows, for a line with many "::1" fields and for a line with millions of NUL bytes.
+	* hash_bytes: the multiplier is now random also. Before, some texts had the same hash for each seed.
+	* merge, int_column: limits for the memory and the time of hostile logs.
+	* str_column: test the correct variable after link_to, and count the strings one time only.
+	* A string that becomes text cannot make a template too long.
+	* The decoder does a check of the source checksum of DICT and END blocks.
+	* A failed compression does not delete an output that is not a regular file.
+	* One heap with large pages for the full program (glibc).
+	* SSE2 search for the end of a quoted text.
+	* Level 9: blocks of 64 MB, and a zstd level for each stream.
+	* Links at each distance for large numbers, and value tables with more different values.
+	* Added -M, --memory: a limit for the memory of the decompression. The decoder uses fewer threads if the blocks do not fit.
+	* distinct: a better estimate of the number of different values. Large columns with repeats after a long distance get a value table.
+
 2026-12-25  Ron Dilley  <ron@rondilley.com>
 
 	* First version of the encoder and the decoder.

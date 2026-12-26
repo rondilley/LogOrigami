@@ -109,7 +109,7 @@ New templates get the subsequent IDs. The first ID is in the block header. A def
 - If `x` is even, `x / 2` bytes of constant text follow. The length is 1 or more. Two constant texts cannot come one after the other.
 - If `x` is odd, `(x - 1) / 2` is a field type. The parameters of the field follow.
 
-A template does not contain the newline of the line. It has a maximum of 4,096 fields and 1,048,576 bytes. The encoder writes a longer line as a raw line.
+A template does not contain the newline of the line. It has a maximum of 4,096 fields. Its longest text, without the strings, has a maximum of 1,245,184 bytes. The encoder writes a line above its own limits as a raw line.
 
 ### Field types
 
@@ -398,6 +398,8 @@ The input can be hostile. The decoder must do these checks before it uses a valu
 7. The distance of each relation, the class of the source column, and each link.
 8. After the last line, each stream must be empty.
 
+A small file with correct checksums can use much memory: one block of 64 MB can use more than 1 GB. Thus a decoder must have a limit for its memory.
+
 ## Damage recovery
 
 `logami --recover` reads a file with damage and writes all good blocks. The format has these properties for it:
@@ -410,7 +412,7 @@ The input can be hostile. The decoder must do these checks before it uses a valu
 
 These are the limits:
 
-- Damage in one block causes the loss of the full block: 16 MB of source text or less.
+- Damage in one block causes the loss of the full block. The encoder uses blocks of 16 MB, or 64 MB for level 9.
 - If the DICT blocks are also lost, a block is lost if it uses an entry of the lost block.
 - A PLAIN block can contain a logami file without compression. If the header of that PLAIN block has damage, the decoder can find the blocks of the internal file. It then writes the text of that internal file.
 
@@ -425,7 +427,7 @@ Dec 22 00:00:04 fw app[12]: from 10.0.0.1 port 443 id beef
 -- MARK --
 ```
 
-The encoder selects the year 2026, so the first line time in the block header is 1797897601. Lines 1 to 3 have one template with five fields: TIME, DEC, IPV4, DEC, and HEXL with width 4. In this example, line 4 is a raw line.
+This example uses the year 2026, so the first line time in the block header is 1797897601. Lines 1 to 3 have one template with five fields: TIME, DEC, IPV4, DEC, and HEXL with width 4. In this example, line 4 is a raw line.
 
 The four columns are the process number (CONST), the address (TABLE), the port (CONST), and the ID (PLAIN). The line time has no column. These are the streams of the LOG block, without compression:
 
@@ -443,4 +445,4 @@ The four columns are the process number (CONST), the address (TABLE), the port (
 | 15 | `0A` |
 | 16 | `2D 2D 20 4D 41 52 4B 20 2D 2D` |
 
-The payload has 217 bytes, and the first DICT block is at byte 329. The full file has 541 bytes. The example shows the structure only. The headers make such a small file larger than its source.
+The payload has 217 bytes, and the first DICT block is at byte 329. The full file has 541 bytes. The example shows a permitted file with all parts. The encoder of logami writes a smaller file for this source: a PLAIN block, and no DICT block.

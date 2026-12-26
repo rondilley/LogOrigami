@@ -74,7 +74,20 @@ tests/bench/system_bench.sh -c
 
 It gives a caution if two systems did not write the same compressed bytes. Compare only results with the same log size.
 
-Look at "Compiler flags" in each report before you compare speeds. The first reports from Linux and Windows used `-O2`. The reports from macOS and FreeBSD, and the second report from Windows, used `-O3`, which is the default at this time.
+Look at "Compiler flags" in each report before you compare speeds. The first reports from Linux and Windows used `-O2`. The reports from macOS and FreeBSD, and the second reports from Linux and Windows, used `-O3`, which is the default at this time.
+
+The two Linux reports of 2026-12-26 are from newer versions of logami than the other reports. The encoder changed, so the checksums of its compressed files are different. Level 9 uses blocks of 64 MB, so it uses more memory.
+
+The report of 18:17 is from the last version. The report of 16:26 is from the version before the larger value tables. These are the differences for the synthetic log with one thread:
+
+| Value | 16:26 | 18:17 |
+|---|---|---|
+| Compressed bytes, level 3 | 9195763 | 9181122 |
+| Compressed bytes, level 9 | 8664556 | 8680074 |
+| Compression at level 3 | 333 MB/s | 345 MB/s |
+| Compression at level 9 | 90 MB/s | 93 MB/s |
+
+The decompression speeds are not in this table, because their difference between runs was as large as 20%.
 
 ## What the script does
 

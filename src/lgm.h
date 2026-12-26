@@ -35,6 +35,7 @@ typedef int64_t i64;
 #define TMPL_DEFAULT (1u << 18)
 #define TMPL_FIELDS 4096
 #define TMPL_BYTES (1u << 20)
+#define TMPL_MAXFIX (TMPL_BYTES + TMPL_FIELDS * 48u)   /* the longest text of a template, without its strings */
 #define THREADS_MAX 256
 #define PAD 64                    /* readable bytes after each input buffer */
 
@@ -70,6 +71,15 @@ static inline u8 *buf_room(Buf *b, size_t add) {
 static inline void buf_put(Buf *b, const void *s, size_t n) {
     if (n) { memcpy(buf_room(b, n), s, n); b->n += n; }
 }
+/* ---- memory with a limit, for the decoder ----
+   Threads can share a Pool. A Quota is the part of one thread. The contents of a Mem are not kept when it grows. */
+typedef struct { u64 used, max; } Pool;
+typedef struct { Pool *pool; u64 held; int full; } Quota;   /* pool NULL: no limit. full: a request was refused. */
+typedef struct { void *p; size_t cap; } Mem;
+int mem_grow(Quota *q, Mem *m, size_t n);
+static inline int mem_room(Quota *q, Mem *m, size_t n) { return likely(m->cap >= n) || mem_grow(q, m, n); }   /* 0: above the limit */
+void mem_drop(Quota *q, Mem *m);
+void mem_trim(void);                              /* gives free memory back to the system */
 static inline u8 *put_vint(u8 *p, u64 v) {
     while (v > 127) { *p++ = (u8)(v | 128); v >>= 7; }
     *p++ = (u8)v;
@@ -91,13 +101,25 @@ static inline u64 ne64(const void *p) { u64 v; memcpy(&v, p, 8); return v; }
 u64 checksum(const void *p, size_t n);            /* XXH64, seed 0 */
 /* In-memory tables only. The seed is random, so that text in a log cannot make many values collide.
    No output depends on a hash. */
-extern u64 hash_seed;
+extern u64 hash_seed, hash_mul;
 void hash_init(void);
+void mem_init(int threads, u32 block);            /* optional, for speed */
 static inline u64 mix64(u64 x) { x = (x ^ hash_seed) * 0x9e3779b97f4a7c15ull; x ^= x >> 32; x *= 0xd6e8feb86659fd93ull; return x ^ x >> 32; }
+/* The two halves of the 128-bit product. With a known multiplier, and only its low half, a change of some bits in
+   one word can cancel a change in the word before it, for each seed. */
+static inline u64 mul_fold(u64 a, u64 b) {
+#ifdef __SIZEOF_INT128__
+    const unsigned __int128 r = (unsigned __int128)a * b;
+    return (u64)r ^ (u64)(r >> 64);
+#else
+    const u64 al = (u32)a, ah = a >> 32, bl = (u32)b, bh = b >> 32, m = ah * bl + (al * bl >> 32), n = al * bh + (u32)m;
+    return a * b ^ (ah * bh + (m >> 32) + (n >> 32));
+#endif
+}
 static inline u64 hash_bytes(const u8 *p, size_t n) {
     u64 h = hash_seed ^ n * 0x9e3779b97f4a7c15ull;
-    for (; n >= 8; p += 8, n -= 8) { h = (h ^ ne64(p)) * 0xff51afd7ed558ccdull; h ^= h >> 32; }
-    if (n) { u64 v = 0; memcpy(&v, p, n); h = (h ^ v) * 0xff51afd7ed558ccdull; }
+    for (; n >= 8; p += 8, n -= 8) h = mul_fold(h ^ ne64(p), hash_mul);
+    if (n) { u64 v = 0; memcpy(&v, p, n); h = mul_fold(h ^ v, hash_mul); }
     return h ^ h >> 29;
 }
 
@@ -244,13 +266,15 @@ typedef struct {              /* the dictionary of the file */
 } Dict;
 typedef struct {              /* the memory of one decoder thread */
     Dict k;                   /* a copy of the structure, not of the data */
-    u64 *val; size_t valcap;
-    u32 *tid; size_t tidcap;
-    u32 *row; size_t rowcap;  /* line number of each row, for R_LINK */
-    u8 *cls; size_t clscap;   /* class of each column */
-    u64 *miss; size_t misscap;
-    void *loc; size_t loccap;
-    u8 *v6; size_t v6cap;
+    Quota q;                  /* for the memory below. dec_init sets no limit. */
+    Mem loc;                  /* the templates of the block */
+    Mem val;                  /* u64 */
+    Mem tid;                  /* u32: template of each line */
+    Mem row;                  /* u32: line number of each row, for R_LINK */
+    Mem cls;                  /* u8: class of each column */
+    Mem miss;                 /* u64: the values without a link */
+    Mem table;                /* u64: a value table */
+    Mem v6;                   /* 16 bytes for each IPv6 address and UUID */
     DayCache day;
 } Dec;
 extern const u8 stream_of[F_MAX];                  /* the stream with the values of each field type */
@@ -263,10 +287,12 @@ void dict_free(Dict *d);
    can read the old entries. Returns 0 if it must move the data for this and move is 0. */
 int dict_room(Dict *d, const Cur s[NSTREAM], int move);
 void dec_init(Dec *d);
-void dec_free(Dec *d);
+void dec_free(Dec *d);                             /* also without a limit. Another use needs dec_init. */
+void dec_drop(Dec *d);                             /* frees the memory, but keeps the limit */
 /* Return NULL, or the reason for the error. out needs raw + DEC_SLACK bytes. If cmp is not NULL,
    dec_log compares the text with cmp in small parts, and out does not get the full text. */
 #define DEC_SLACK (TMPL_BYTES + TMPL_FIELDS * 64u + 64)
+extern const char dict_large[];                    /* the message of dict_add for a dictionary above max_dict */
 const char *dict_add(Dict *d, const Cur s[NSTREAM]);
 const char *dec_log(Dec *d, const Cur s[NSTREAM], u32 lines, u32 raw, int no_nl, i64 first_time, u8 *out, const u8 *cmp);
 
@@ -284,8 +310,12 @@ typedef struct {
 void enc_defaults(EncOpt *o);
 /* Return 0, or -1 with a message in err. */
 int lgm_compress(FILE *in, FILE *out, const EncOpt *o, Stats *st, char err[256]);
-int lgm_decompress(FILE *in, FILE *out, int threads, Stats *st, char err[256]);   /* out NULL = test only */
+/* mem: the limit for the memory in bytes, 0 = no limit. If the blocks of all threads do not fit, it uses fewer threads.
+   One block can use 7/16 of the limit. This does not change with the number of threads. */
+#define MEM_DEFAULT ((u64)2048 << 20)             /* the dictionary part is then the format limit */
+#define MEM_THREAD ((u64)256 << 20)               /* for each thread, if this is more: level 9 has blocks of 64 MB */
+int lgm_decompress(FILE *in, FILE *out, int threads, u64 mem, Stats *st, char err[256]);   /* out NULL = test only */
 /* Writes all blocks that are good. in must be a file on disk. It shows the damage on stderr if name is not
    NULL. Returns 1 if it did not get all the text. */
-int lgm_recover(FILE *in, FILE *out, const char *name, Stats *st, char err[256]);
+int lgm_recover(FILE *in, FILE *out, const char *name, u64 mem, Stats *st, char err[256]);
 #endif

@@ -138,6 +138,39 @@ awk 'function n(m) { r = (r * 7919 + 12347) % 1000003; return r % m }
 "$L" -T1 -c web | cmp -s - z; ok $? "quoted text: the same output with one thread"
 [ "$("$L" -v -c web 2>&1 > /dev/null | sed -n 's/.*templates \([0-9]*\).*/\1/p')" -lt 100 ]; ok $? "quoted text: few templates"
 
+# Lines at the limits of the lexer. Before 2026-12-26 they wrote after the end of a buffer.
+awk 'BEGIN { for (i = 0; i < 200000; i++) printf "::1 "; print "" }' > ip6
+dd if=/dev/zero of=nul bs=1000000 count=12 2> err
+for f in ip6 nul; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $f; ok $? "limits: $f is lossless"; done
+
+# The same large numbers in lines with different templates.
+awk 'function x() { r = (r * 7919 + 12347) % 1000003; return 100000 + r % 900000 }
+    BEGIN { for (i = 0; i < 2000; i++) b[i] = x() x() x(); for (k = 0; k < 4; k++) for (i = 0; i < 2000; i++)
+    printf k == 0 ? "receive blk_%s\n" : k == 1 ? "blk_%s is added to the map\n" : k == 2 ? "block blk_%s received\n" : "served blk_%s ok\n", b[i] }' > far
+"$L" --verify -c far > z && "$L" -dc z | cmp -s - far; ok $? "far links: lossless"
+[ "$(wc -c < z)" -lt 20000 ]; ok $? "far links: each large number is stored one time"
+
+# Many large numbers, each three times, in no sequence. The first ones look all different, but a value table is much smaller.
+awk 'function x() { r = (r * 7919 + 12347) % 1000003; return 100000 + r % 900000 }
+    BEGIN { for (i = 0; i < 16000; i++) b[i] = x() x() x(); for (i = 0; i < 48000; i++) printf "exception for blk_%s here\n", b[int(i * 7919 % 48000 / 3)] }' > table
+"$L" --verify -c table > z && "$L" -dc z | cmp -s - table; ok $? "large value table: lossless"
+[ "$(wc -c < z)" -lt 270000 ]; ok $? "large value table: each number is stored one time"
+
+# Level 9 has larger blocks. The result does not change with the number of threads.
+"$L" -9 -T1 -c web > z; cp z web.lgm9; "$L" -9 -T4 -c web | cmp -s - z && "$L" -dc z | cmp -s - web; ok $? "level 9: lossless, and the same output for each number of threads"
+
+# The memory limit of the decoder. Each block of the first file needs approximately 110 MB, one after the other or not.
+awk 'BEGIN { for (i = 0; i < 12000000; i++) print i % 7 }' > small; "$L" -c small > z
+for t in 1 8; do
+    is 1 "-M: a block above the limit, -T $t" "$L" -M 60 -T $t -t z
+    grep -q 'too much memory' err; ok $? "-M: the message, -T $t"
+    "$L" -M 400 -T $t -dc z | cmp -s - small; ok $? "-M: fewer threads, but the same text, -T $t"
+done
+"$L" -M 0 -dc z | cmp -s - small; ok $? "-M 0: no limit"
+is 1 "--memory with --recover" "$L" --memory 60 --recover -c z
+is 1 "-M: a dictionary above the limit" "$L" -M 1 -t web.lgm9
+is 2 "-M with a bad number" "$L" -M x -t z
+
 is 2 "-T with a bad number" "$L" -T x log.lgm
 "$L" --verify -c keep | cmp -s - log.lgm; ok $? "--verify gives the same output"
 is 0 "--version" "$L" --version

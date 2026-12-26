@@ -1,7 +1,12 @@
-Version 0.1.0 (not released):
+Version 0.1.0 (2026-12-26):
 
 * First version: compression and decompression with threads.
 * File format version 1. Each subsequent version of logami must read it.
 * Quoted text, for example in web logs, can be one field.
+* Level 9 uses blocks of 64 MB: smaller files, but more memory.
+* The decompression has a memory limit: --memory.
+* Corrected two buffer overflows in the encoder, for lines with very many
+  IPv6 addresses or NUL bytes.
 * --recover writes all good blocks of a file with damage.
 * Operates on Linux, FreeBSD, Windows 11, and macOS with an Apple processor.
+  The last changes were tested only on Linux.

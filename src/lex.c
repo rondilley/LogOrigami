@@ -13,6 +13,9 @@
  * not read the digits again. Refer to uuid(), size(), and time_short(). */
 #include "lgm.h"
 #include <stdlib.h>
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 #define NEAR_DEFAULT 1704067200                                /* 2024-01-01 */
 
@@ -274,10 +277,30 @@ str:
     return q;
 }
 
+/* The end of a quoted text, from q: a quote or a newline. A backslash hides the byte after it. Quoted texts of web logs are
+   long, so 16 bytes at a time are faster. Each block ends with a newline, and the load stays in its padding. */
+#ifdef __SSE2__
+static inline const u8 *quote_end(const u8 *q) {
+    const __m128i a = _mm_set1_epi8('"'), b = _mm_set1_epi8('\\'), c = _mm_set1_epi8('\n');
+    for (;;) {
+        const __m128i v = _mm_loadu_si128((const __m128i *)(const void *)q);
+        const unsigned m = (unsigned)_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(v, a), _mm_cmpeq_epi8(v, b)), _mm_cmpeq_epi8(v, c)));
+        if (!m) { q += 16; continue; }
+        q += __builtin_ctz(m);
+        if (*q != '\\') return q;
+        q += q[1] != '\n' ? 2 : 1;
+    }
+}
+#else
+static inline const u8 *quote_end(const u8 *q) {
+    while (*q != '"' && *q != '\n') q += *q == '\\' && q[1] != '\n' ? 2 : 1;
+    return q;
+}
+#endif
 /* The text after an opening quote, to the closing quote or to the end of the line. q: its first byte. */
 static inline const u8 *quoted(Lex *x, u8 **k, const u8 *q) {
     const u8 *s = q;
-    while (*q != '"' && *q != '\n') q += *q == '\\' && q[1] != '\n' ? 2 : 1;
+    q = quote_end(q);
     *k = field(x, *k, F_STR, (u64)(s - x->block) << 32 | (u32)(q - s));
     return q;
 }
@@ -303,10 +326,17 @@ const u8 *lex_resume(Lex *x, const u8 *q) {
         }
         if (unlikely(c <= '\n')) {
             if (c == '\n') break;
-            if (!c) *k++ = 0;
+            if (!c) {                                      /* two bytes in the key: the block size is not a limit for it */
+                *k++ = 0;
+                if (unlikely((size_t)(k - x->key) > TMPL_BYTES)) return NULL;
+            }
         } else if (c == ':' && q[1] == ':' && cclass[q[2]] & C_HEXL && !(cclass[q[-1]] & C_WORD) && q[-1] != ':') {
             u8 a[16]; unsigned l = ipv6_parse(q, a);
-            if (l) { k = put_ipv6(x, k, a); q += l; continue; }
+            if (l) {
+                k = put_ipv6(x, k, a); q += l;
+                if (unlikely((size_t)(k - x->key) > TMPL_BYTES || x->nfield > TMPL_FIELDS)) return NULL;
+                continue;
+            }
         }
         if (c == '"' && x->quote) st = quote_step(st, c);
         *k++ = c; q++;
