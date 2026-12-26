@@ -57,10 +57,10 @@ typedef struct {
     Tset mts; struct Member { u32 lead, ins; u64 word; } *mem; u32 *out; int nomerge;    /* merged templates */
     Buf ban; int inline_all, closed;        /* the file dictionary is full. closed: only templates that fit */
     Ref *ref; u32 nref, refcap;             /* contents of S_SREF */
-    u32 *tid; size_t ntid, tidcap;
+    u32 *tid; size_t ntid, tidcap; u32 last; int chosen;     /* chosen: Lex.quote has its value for this block */
     u64 *val; size_t nval, valcap;
     u64 *col; size_t colcap;
-    Buf st[NSTREAM], z[NSTREAM], zp, def, pay;
+    Buf st[NSTREAM], z[NSTREAM], zp, def, pay, fr[2];
     Item *item; size_t itemcap; Probe *probe; size_t probecap; u32 gen, psize;
     u32 *idx; u64 *tmp; size_t idxcap; u64 *sort; size_t sortcap;
     Col *cols; size_t colscap; u32 *row; size_t rowcap;
@@ -124,6 +124,7 @@ static u32 add_template(Enc *e, u32 hash) {
     t->hash = (u32)hash_bytes(e->def.p, e->def.n);
     buf_put(&e->keys, x->key, x->klen);
     t->guide = (u32)tmpl_guidable(t, x->key);
+    tmpl_quotes(&e->ts, t);
     hash_put(&e->th, hash, id);
     if (id >= e->tcap) {
         e->tcap = e->tcap * 2 + 256;
@@ -197,18 +198,22 @@ static u32 admit(Enc *e, u32 id) {
     return id;
 }
 
+static void parse_start(Enc *e, const u8 *p) {
+    lex_block(&e->lx, p);
+    e->st[S_RLEN].n = e->st[S_RBYTES].n = 0; e->last = RAW_LINE;
+    e->ntid = e->nval = 0; e->nused = 0; e->cost = 0; e->full = e->closed; e->raw_lines = e->guided = 0;
+}
 static void parse(Enc *e, const u8 *p, const u8 *end) {
     Lex *x = &e->lx;
-    const u8 *base = p, *q, *go;
-    u32 last = RAW_LINE;
-    lex_block(x, base);
-    e->ntid = e->nval = 0; e->nused = 0; e->cost = 0; e->full = e->closed; e->raw_lines = e->guided = 0;
+    const u8 *q, *go;
+    const u32 guide = 1u << x->quote;
+    u32 last = e->last;
     while (p < end) {
         if (e->valcap - e->nval < LINE_VALUES) { e->valcap = e->valcap * 3 / 2 + 16 * LINE_VALUES; e->val = xrealloc(e->val, e->valcap * 8); }
         if (e->ntid == e->tidcap) { e->tidcap = e->tidcap * 3 / 2 + 4096; e->tid = xrealloc(e->tid, e->tidcap * sizeof(u32)); }
         x->val = e->val + e->nval;
         u32 g = last != RAW_LINE ? e->succ[last] : RAW_LINE, id;
-        if (x->fast & FP_TEMPLATE && g < e->ts.n && e->ts.t[g].guide) {
+        if (x->fast & FP_TEMPLATE && g < e->ts.n && e->ts.t[g].guide & guide) {
             q = lex_guided(x, &e->ts, e->keys.p, e->ts.t + g, p, end, &go);
             if (q) { id = g; e->guided++; goto known; }
             q = lex_resume(x, go);
@@ -237,6 +242,7 @@ static void parse(Enc *e, const u8 *p, const u8 *end) {
         e->nval += x->nval;
         p = q + 1;
     }
+    e->last = last;
 }
 
 /* ---- columns ---- */
@@ -351,7 +357,7 @@ static void put_values(Enc *e, Buf *b, Buf *rank, const u64 *v, u32 m, u8 ty, u8
     }
     case E_TABLE:
         p = put_vint(buf_room(b, 10 + (size_t)n * 16), n);
-        if (ty == F_IPV6) {
+        if (addr_width(ty) == 16) {
             by_frequency(e, n, 0);
             for (u32 i = 0; i < n; i++) { p = put_value(e, p, ty, e->item[e->tmp[i]].key); e->item[e->tmp[i]].count = i; }
         } else {
@@ -412,7 +418,7 @@ static void put_column(Enc *e, const u64 *v, u32 m, u8 ty, Pick p, const struct 
     put_values(e, out, &e->st[S_RANK], v, m, ty, p.enc, all_values(e, v, m, p.enc));
 }
 
-/* IPv6 values are places in lx.v6. Finds one place for all equal addresses of the block, so that a
+/* The values of IPv6 addresses and UUIDs are places in lx.v6. Finds one place for all equal addresses of the block, so that a
    comparison of two places is sufficient, also for values of different columns. */
 static void unify_ipv6(Enc *e) {
     const u32 n = e->lx.nv6;
@@ -576,6 +582,7 @@ static u32 candidates(Enc *e, const Col *l, u32 ncol, u32 out[2]) {
    priority, then the nearest later one. miss gets the places in l without a link. Returns their number,
    or NO_LINKS if there are few links. base: the block, for strings. */
 #define NEAR_BACK 32
+#define FRAC_MIN 64                         /* fewer fractions stay in the columns */
 #define NEAR_AFTER 8
 #define NO_LINKS UINT32_MAX
 static u32 link_to(const Enc *e, const Col *l, const Col *s, const u8 *base, u64 *code, u64 *miss) {
@@ -679,6 +686,14 @@ static void int_column(Enc *e, const u64 *v, u32 m, u8 ty, const u64 *lt, const 
 #undef KEEP_DATA
 }
 
+/* A column with its values in S_FRAC or S_SEQ. It can be the source of other columns. */
+static void int_done(Enc *e, const u64 *v, u32 m, const u32 *row, u8 rel) {
+    const u8 enc = (u8)E_REL(rel); const u32 me = (u32)e->st[S_ENC].n;
+    add_col(e, &(Col){ v, NULL, row, m, 0, S_INT });
+    if (e->o->level >= 3 && m >= 8) remember(e, me);
+    buf_put(&e->st[S_ENC], &enc, 1);
+}
+
 static void put_ref(Enc *e, u32 at, u32 len, u32 hash) {
     if (e->nref == e->refcap) { e->refcap = e->refcap * 2 + 1024; e->ref = xrealloc(e->ref, e->refcap * sizeof *e->ref); }
     e->ref[e->nref++] = (Ref){ at, len, hash };
@@ -773,6 +788,7 @@ static u8 *fixed_text(const Enc *e, const Op *o, u64 v, const u8 *base, Buf *b) 
     case F_HEXL: return hex_render(p, v, o->a, 0);
     case F_HEXU: return hex_render(p, v, o->a, 1);
     case F_IPV4: return ipv4_render(p, (u32)v);
+    case F_UUID: return uuid_render(p, e->lx.v6 + v * 16, o->a);
     case F_IPV6: return ipv6_render(p, e->lx.v6 + v * 16);
     case F_MAC: return mac_render(p, v, o->a, o->b);
     case F_STR: if ((u32)v > 256) return NULL; memcpy(p, base + (v >> 32), (u32)v); return p + (u32)v;
@@ -789,7 +805,7 @@ static void add_field(Enc *e, const Op *o, u32 *count) {
     flush_text(e, count); ++*count;
     buf_vint(b, (u64)o->type * 2 + 1);
     switch (o->type) {
-    case F_DECW: case F_HEXL: case F_HEXU: buf_put(b, &o->a, 1); break;
+    case F_DECW: case F_HEXL: case F_HEXU: case F_SIZE: case F_UUID: buf_put(b, &o->a, 1); break;
     case F_MAC: buf_put(b, &o->a, 1); buf_put(b, &o->b, 1); break;
     case F_TIME:
         buf_put(b, &o->a, 1); buf_put(b, &o->b, 1);
@@ -847,7 +863,7 @@ static void fill_hole(Enc *e, const Tmpl *t, u32 hole, u32 *ins, const u8 **word
         if (o->type != F_LIT) {
             if (token++ == hole) { *ins = NO_WORD; *len = 0; }     /* it is a string field in this template */
             add_field(e, o, &count);
-            nval += 1 + (o->type == F_TIME && o->b);
+            nval += op_values(o);
             continue;
         }
         for (u32 i = 0, l; i < o->len; i += l, token++) {
@@ -930,6 +946,160 @@ static int is_epoch(Enc *e, const u64 *w, u32 m, int few, u64 *lo, u64 *hi) {
     return 1;
 }
 
+/* Writes the fractions of the line times to S_FRAC, if this is smaller than normal columns. Each value is the
+   difference from the fraction of the line before, modulo one second. n: the number of the fractions. */
+struct Place { u64 *v; u32 cnt, next; int lt; u32 nval, row0, digits; size_t at; int seq; };   /* seq: value index of the sequence number, or -1 */
+static int put_fractions(Enc *e, struct Place *pl, size_t n, u32 max) {
+    Buf *z = &e->st[S_FRAC];
+    u64 one = pow10tab[max] - 1, old = 0, new = 0;
+    u32 w = 0;
+    for (; one; one >>= 8) w++;
+    const size_t len = 2 + w * n;
+    e->fr[0].n = e->fr[1].n = 0;
+    u8 *a = buf_room(&e->fr[0], len), *b = buf_room(&e->fr[1], len);
+    a[0] = FR_LINES; b[0] = FR_COLUMNS; a[1] = b[1] = (u8)w;
+    e->fr[0].n = e->fr[1].n = len;
+    a += 2; b += 2;
+    for (u32 r = 0; r < e->nused; r++) pl[r].next = 0;
+    PrevFrac last = { 0, max };
+    for (size_t i = 0, k = 0; i < e->ntid; i++) {
+        if (e->tid[i] == RAW_LINE) continue;
+        struct Place *p = pl + e->rank[e->tid[i]];
+        const u32 g = p->digits;
+        if (!g) continue;
+        const u64 v = p->v[(size_t)p->cnt * ((u32)p->lt + 1) + p->next], q = prev_frac(&last, g);
+        const u64 d = v >= q ? v - q : v + pow10tab[g] - q;
+        size_t at = p->at + p->next++;
+        last = (PrevFrac){ v, g };
+        old += bits_of(v); new += bits_of(d);
+        for (u32 j = 0, s = 8 * w; j < w; j++) { s -= 8; a[k + j * n] = b[at + j * n] = (u8)(d >> s); }
+        k++;
+    }
+    int use = 1;
+    if (e->rng) use = (int)(next_random(e) % 3) - 1;
+    else if (e->o->level < 3) { if (new * 10 >= old * 9) use = -1; }
+    else {
+        size_t best = trial(e, e->fr[0].p, len, TRIAL(e)), c = trial(e, e->fr[1].p, len, TRIAL(e)), was = 0;
+        if (best <= c) use = 0; else best = c;
+        for (u32 r = 0; r < e->nused && was <= best; r++) if (pl[r].digits) {
+            need_residuals(e, pl[r].cnt);
+            was += pick(e, pl[r].v + (size_t)pl[r].cnt * ((u32)pl[r].lt + 1), pl[r].cnt, F_DEC, e->r3).cost;
+        }
+        if (was <= best) use = -1;
+    }
+    if (use >= 0) swap_buf(z, e->fr + use);
+    return use >= 0;
+}
+
+/* A sequence number increases or decreases by a small step from line to line, in lines of all templates. If the
+   block has one, S_SEQ gets the differences from the line before that has such a number. */
+#define SEQ_NEAR 128                        /* the largest usual step */
+#define SEQ_FIELDS 4                        /* the test looks at the first decimal fields of a template */
+#define SEQ_TEST 4096                       /* lines for the first test */
+typedef struct { u64 near, n, line, own; } SeqBits;
+
+/* One pass over a maximum of max lines. bits: for each template, the bits with this method and with differences
+   in the template, or NULL. to: gets the two forms, or NULL. Returns the lines, and near = usual steps. */
+static SeqBits seq_pass(Enc *e, struct Place *pl, size_t max, SeqBits *bits, Buf *to, u64 *cell) {
+    SeqBits all = { 0, 0, 0, 0 };
+    u64 last = 0;
+    u8 *a = NULL;
+    if (max > e->ntid) max = e->ntid;
+    if (to) { a = buf_room(to, max * 10 + 1); *a++ = FR_LINES; }
+    for (u32 r = 0; r < e->nused; r++) pl[r].next = 0;
+    for (size_t i = 0; i < max; i++) {
+        if (e->tid[i] == RAW_LINE) continue;
+        const u32 r = e->rank[e->tid[i]];
+        struct Place *p = pl + r;
+        const u32 k = p->next++;
+        if (p->seq < 0) continue;
+        const u64 *v = p->v + (size_t)p->cnt * (u32)p->seq + k, d = zigzag((i64)(*v - last));
+        all.n++; all.near += d - 1 < 2 * SEQ_NEAR;
+        if (bits) { bits[r].n++; bits[r].near += d - 1 < 2 * SEQ_NEAR; bits[r].line += bits_of(d); bits[r].own += bits_of(k ? zigzag((i64)(*v - v[-1])) : *v); }
+        if (to) { a = put_vint(a, d); cell[p->at + k] = d; }
+        last = *v;
+    }
+    if (to) to->n = (size_t)(a - to->p);
+    return all;
+}
+
+static int put_sequence(Enc *e, struct Place *pl, const u32 *byf) {
+    int *at = xrealloc(NULL, ((size_t)e->nused + 1) * SEQ_FIELDS * sizeof *at), found = 0;
+    for (u32 r = 0; r < e->nused; r++) {                   /* the decimal fields of each template */
+        const u32 id = byf[r];
+        const Tset *s = e->out[id] ? &e->mts : &e->ts;
+        const Tmpl *t = e->out[id] ? e->mts.t + e->out[id] - 1 : e->ts.t + id;
+        const Op *o = s->ops + t->op;
+        int *f = at + (size_t)r * SEQ_FIELDS; u32 n = 0;
+        for (u32 k = 0, i = 0; k < t->nop && n < SEQ_FIELDS; k++) {
+            if ((o[k].type == F_DEC || o[k].type == F_DECW) && (int)i != pl[r].lt) f[n++] = (int)i;
+            i += op_values(o + k);
+        }
+        while (n < SEQ_FIELDS) f[n++] = -1;
+    }
+    SeqBits *bits = xrealloc(NULL, ((size_t)e->nused + 1) * sizeof *bits);
+    for (u32 j = 0; j < SEQ_FIELDS && !found; j++) {
+        for (u32 r = 0; r < e->nused; r++) pl[r].seq = at[(size_t)r * SEQ_FIELDS + j];
+        if (e->rng) {
+            if (next_random(e) & 1) continue;
+            for (u32 r = 0; r < e->nused; r++) if (!(next_random(e) & 3)) pl[r].seq = -1;
+        } else {
+            SeqBits all = seq_pass(e, pl, SEQ_TEST, NULL, NULL, NULL);
+            if (all.n < 64 || all.near * 4 < all.n) continue;
+            for (int pass = 0; pass < 3; pass++) {         /* remove the templates where this is not a sequence number */
+                memset(bits, 0, (size_t)e->nused * sizeof *bits);
+                all = seq_pass(e, pl, e->ntid, bits, NULL, NULL);
+                for (u32 r = 0; r < e->nused; r++) if (pass ? bits[r].line >= bits[r].own : bits[r].near * 4 < bits[r].n && bits[r].line * 10 >= bits[r].own * 9) pl[r].seq = -1;
+            }
+            memset(bits, 0, (size_t)e->nused * sizeof *bits);
+            all = seq_pass(e, pl, e->ntid, bits, NULL, NULL);
+            for (u32 r = 0; r < e->nused; r++) { all.line += bits[r].line; all.own += bits[r].own; }
+            if (all.n < 64 || all.near * 4 < all.n * 3 || all.line * 10 > all.own * 9) continue;
+        }
+        size_t n = 0;
+        for (u32 r = 0; r < e->nused; r++) if (pl[r].seq >= 0) { pl[r].at = n; n += pl[r].cnt; }
+        if (!n) continue;
+        Buf *b = e->fr;
+        u64 *cell = xrealloc(NULL, n * 8);
+        b[0].n = b[1].n = 0;
+        seq_pass(e, pl, e->ntid, NULL, b, cell);
+        u8 *q = buf_room(b + 1, n * 10 + 1);
+        *q++ = FR_COLUMNS;
+        for (size_t i = 0; i < n; i++) q = put_vint(q, cell[i]);
+        b[1].n = (size_t)(q - b[1].p);
+        free(cell);
+        int use = 1;
+        if (e->rng) use = (int)(next_random(e) & 1);
+        else {                                             /* few logs come here, so level 1 has a trial also */
+            size_t best = trial(e, b[0].p, b[0].n, TRIAL(e)), c = trial(e, b[1].p, b[1].n, TRIAL(e)), was = 0;
+            if (best <= c) use = 0; else best = c;
+            for (u32 r = 0; r < e->nused && was <= best; r++) if (pl[r].seq >= 0) {
+                const u64 *v = pl[r].v + (size_t)pl[r].cnt * (u32)pl[r].seq, *lt = pl[r].lt >= 0 ? pl[r].v + (size_t)pl[r].cnt * (u32)pl[r].lt : NULL;
+                const u32 m = pl[r].cnt;
+                need_residuals(e, m);
+                size_t own = e->o->level < 3 ? trial_column(e, v, m, F_DEC, E_SPLIT, 0) : pick(e, v, m, F_DEC, e->r3).cost, t;
+                if (lt && m >= 8) {                        /* a time in seconds is better with the relation TIME */
+                    for (u32 i = 0; i < m; i++) e->r1[i] = zigzag((i64)(v[i] - lt[i]));
+                    if ((t = pick(e, e->r1, m, F_DEC, e->r3).cost) < own) own = t;
+                }
+                was += own;
+            }
+            if (was <= best) continue;
+        }
+        swap_buf(&e->st[S_SEQ], b + use);
+        found = 1;
+    }
+    if (!found) for (u32 r = 0; r < e->nused; r++) pl[r].seq = -1;
+    free(at); free(bits);
+    return found;
+}
+
+/* A SIZE field uses the DEC field o[k]. Such a field cannot become a time. */
+static int has_size(const Op *o, u32 k, u32 n) {
+    while (++k < n && o[k].type != F_DEC) if (o[k].type == F_SIZE) return 1;
+    return 0;
+}
+
 /* Makes the streams of the block from the parsed lines, but not the ID streams. */
 static void columns(Enc *e, u8 *base) {
     i64 first = 0, now = 0; int have = 0;
@@ -953,8 +1123,8 @@ static void columns(Enc *e, u8 *base) {
     u32 *byf = e->by_place;
     for (u32 r = 0; r < e->nused; r++) byf[r] = e->used[(u32)e->tmp[r]];
     if (e->colcap < ncell) { free(e->col); e->colcap = ncell + ncell / 4; e->col = xrealloc(NULL, e->colcap * 8); }
-    struct Place { u64 *v; u32 cnt, next; int lt; u32 nval, row0; } *pl = xrealloc(NULL, ((size_t)e->nused + 1) * sizeof *pl);
-    u64 *c = e->col; u32 nrow = 0;
+    struct Place *pl = xrealloc(NULL, ((size_t)e->nused + 1) * sizeof *pl);
+    u64 *c = e->col; u32 nrow = 0, digits = 0; size_t nfrac = 0;
     if (e->rowcap < e->ntid) { free(e->row); e->rowcap = e->ntid + e->ntid / 4; e->row = xrealloc(NULL, e->rowcap * 4); }
     if (e->skeycap < ncell) { free(e->skey); e->skeycap = ncell + ncell / 4; e->skey = xrealloc(NULL, e->skeycap * 8); }
     e->nskey = 0; e->fdef.n = 0; e->nseen = 0;
@@ -962,7 +1132,8 @@ static void columns(Enc *e, u8 *base) {
     for (u32 r = 0; r < e->nused; r++) {
         u32 id = byf[r]; const Tmpl *t = TMPL(id);
         e->rank[id] = r;
-        pl[r] = (struct Place){ c, e->cnt[id], 0, t->lt, t->nval, nrow };
+        pl[r] = (struct Place){ c, e->cnt[id], 0, t->lt, t->nval, nrow, line_digits(TSET(id), t), nfrac, -1 };
+        if (pl[r].digits) { nfrac += e->cnt[id]; if (pl[r].digits > digits) digits = pl[r].digits; }
         nrow += e->cnt[id];
         if (t->nval) c += (size_t)e->cnt[id] * t->nval;
         e->cnt[id] = 0;
@@ -995,8 +1166,8 @@ static void columns(Enc *e, u8 *base) {
         if (p->lt >= 0) continue;
         const Tmpl *t = TMPL(byf[r]); const Op *o = TSET(byf[r])->ops + t->op;
         for (u32 k = 0, i = 0; k < t->nop && p->lt < 0; k++) {
-            if (o[k].type == F_DEC && is_epoch(e, p->v + (size_t)i * p->cnt, p->cnt, few, &lo, &hi)) { p->lt = (int)i; epoch = 1; }
-            i += o[k].type != F_LIT;                       /* there is no TIME field, so each field has one value */
+            if (o[k].type == F_DEC && !has_size(o, k, t->nop) && is_epoch(e, p->v + (size_t)i * p->cnt, p->cnt, few, &lo, &hi)) { p->lt = (int)i; epoch = 1; }
+            i += op_values(o + k);                         /* there is no TIME field, so each field has one value */
         }
     }
     if (epoch) {                                           /* there are more line times: write them again */
@@ -1040,28 +1211,43 @@ static void columns(Enc *e, u8 *base) {
         if (e->rng) use = (u32)(next_random(e) % 3);
         if (use < 2) { z->n = 0; buf_put(z, b[use]->p, b[use]->n); }
     }
+    const int frac = nfrac && (nfrac >= FRAC_MIN || e->rng) && put_fractions(e, pl, nfrac, digits);
+    if (e->ntid >= 64 || e->rng) put_sequence(e, pl, byf);
 
     for (u32 r = 0; r < e->nused; r++) {
         const Tmpl *t = TMPL(byf[r]); const Tset *ts = TSET(byf[r]);
         const u32 m = pl[r].cnt, c0 = (u32)e->st[S_ENC].n, *row = e->row + pl[r].row0; u64 *w = pl[r].v;
         const u64 *lt = pl[r].lt >= 0 ? w + (size_t)m * (u32)pl[r].lt : NULL;
         static const Op seconds = { .type = F_TIME, .a = T_EPOCH };
-        u32 count = 0, fixed = 0;
+        u32 count = 0, fixed = 0; const u64 *num = NULL;   /* the last DEC column, if it became text */
         e->body.n = e->lit.n = 0;
         for (u32 k = 0; k < t->nop; k++) {
             const Op *o = ts->ops + t->op + k;
             if (o->type == F_LIT) { buf_put(&e->lit, ts->def.p + o->off, o->len); continue; }
+            if (o->type == F_SIZE) {
+                if (num) e->lit.n = (size_t)(size_render(buf_room(&e->lit, SIZE_LEN), *num, o->a) - e->lit.p);
+                else add_field(e, o, &count);
+                continue;
+            }
+            if (o->type == F_DEC) num = NULL;
             if (w == lt && o->type == F_DEC) o = &seconds;
-            if (o->type == F_IPV6) for (u32 i = 0; i < m; i++) w[i] = e->v6id[w[i]];
-            if (m >= FIX_MIN && o->type < F_TIME && !(e->rng && next_random(e) & 1)) {   /* one value only: it becomes text */
+            if (pl[r].seq >= 0 && w == pl[r].v + (size_t)m * (u32)pl[r].seq) {   /* it is in S_SEQ */
+                add_field(e, o, &count);
+                int_done(e, w, m, row, R_SEQ);
+                w += m;
+                continue;
+            }
+            if (addr_width(o->type) == 16) for (u32 i = 0; i < m; i++) w[i] = e->v6id[w[i]];
+            if (m >= FIX_MIN && (o->type < F_TIME || o->type == F_UUID) && !(e->rng && next_random(e) & 1)) {   /* one value only: it becomes text */
                 u32 i = 1; u8 *q = NULL;
                 if (o->type == F_STR) while (i < m && (u32)w[i] == (u32)w[0] && !memcmp(base + (w[i] >> 32), base + (w[0] >> 32), (u32)w[0])) i++;
                 else while (i < m && w[i] == w[0]) i++;
                 if (i == m) q = fixed_text(e, o, w[0], base, &e->lit);
+                if (q && o->type == F_DEC) num = w;
                 if (q) { e->lit.n = (size_t)(q - e->lit.p); fixed++; w += m; continue; }
             }
             add_field(e, o, &count);
-            if (o->type >= F_TIME && w != lt) {            /* relative to the line time */
+            if (o->type >= F_TIME && o->type != F_UUID && w != lt) {            /* relative to the line time */
                 for (u32 i = 0; i < m; i++) {
                     i64 b = lt ? (i64)lt[i] : first, day = b / 86400 - (b % 86400 < 0);
                     b = o->type == F_TIME ? b : o->type == F_DATE ? day : b - day * 86400;
@@ -1071,7 +1257,10 @@ static void columns(Enc *e, u8 *base) {
             if (o->type == F_STR) str_column(e, w, m, row, base);
             else if (w != lt) int_column(e, w, m, o->type, lt, row, c0);
             w += m;
-            if (o->type == F_TIME && o->b) { int_column(e, w, m, F_DEC, lt, row, c0); w += m; }
+            if (o->type == F_TIME && o->b && frac && w - m == lt) {   /* it is in S_FRAC */
+                int_done(e, w, m, row, R_FRAC);
+                w += m;
+            } else if (o->type == F_TIME && o->b) { int_column(e, w, m, F_DEC, lt, row, c0); w += m; }
         }
         flush_text(e, &count);
         Final *f = e->fin + byf[r];
@@ -1166,12 +1355,43 @@ static size_t plain_size(Enc *e) {
     return e->zplain;
 }
 
+static void unban(Enc *e) {
+    for (size_t i = 0; i < e->ban.n; i += 4) { u32 id; memcpy(&id, e->ban.p + i, 4); e->cnt[id] = 0; }
+    e->ban.n = 0;
+}
+/* Parses the block. A quoted text can have fields, or it can be one string. Strings are better if the quoted texts
+   make many templates, as the addresses and program names of a web log do. The start of the block selects the
+   method: it reads this part again only if it selects strings. */
+#define QUOTE_SAMPLE (1u << 20)
+#define QUOTE_PART 12                       /* web logs: a part of 1/6 or more. Other logs: 1/30 or less */
+static void parse_block(Enc *e, const u8 *p, const u8 *end) {
+    Lex *x = &e->lx;
+    const u8 *from = p;
+    if (e->rng && !e->chosen) { e->chosen = 1; x->quote = next_random(e) & 1; }
+    parse_start(e, p);
+    if (!e->chosen) {
+        u64 n = 0;
+        from = end;
+        if ((size_t)(end - p) > QUOTE_SAMPLE) { from = p + QUOTE_SAMPLE; while (from < end && from[-1] != '\n') from++; }
+        x->quote = 0; e->chosen = 1;
+        parse(e, p, from);
+        for (u32 u = 0; u < e->nused; u++) n += e->ts.t[e->used[u]].quotes;
+        if (n * QUOTE_PART > (u64)(from - p)) {
+            for (u32 u = 0; u < e->nused; u++) e->cnt[e->used[u]] = 0;
+            unban(e);
+            x->quote = 1; from = p;
+            parse_start(e, p);
+        }
+    }
+    parse(e, from, end);
+}
+
 /* The part without the file dictionary: all streams but the ID streams. */
 static void encode(Enc *e) {
     u8 *p = e->p, keep = p[e->n];
-    for (int i = 0; i < NSTREAM; i++) e->st[i].n = 0;
     if (e->no_nl) p[e->n] = '\n';
-    parse(e, p, p + e->n + e->no_nl);
+    parse_block(e, p, p + e->n + e->no_nl);
+    for (int i = 0; i < NSTREAM; i++) if (i != S_RLEN && i != S_RBYTES) e->st[i].n = 0;
     columns(e, p);
     p[e->n] = keep;
     squeeze_all(e, ~ID_STREAMS);
@@ -1239,7 +1459,7 @@ static void resolve(Enc *e) {
 
 /* The part without a lock. */
 static void work(Enc *e) {
-    e->no_nl = 0; e->first = 0; e->have = 0; e->zplain = SIZE_MAX; e->inline_all = e->closed = e->nomerge = 0;
+    e->no_nl = 0; e->first = 0; e->have = 0; e->zplain = SIZE_MAX; e->inline_all = e->closed = e->nomerge = e->chosen = 0;
     e->rng = e->o->test_seed ? (e->o->test_seed + e->seq * 0x9e3779b97f4a7c15ull) | 1 : 0;
     e->sum = checksum(e->p, e->n);
     if (e->structured) {
@@ -1272,8 +1492,7 @@ static int commit(Enc *e) {
     if (!g->nblock && put_header(g)) return -1;
     if (log && e->have) first = e->first;
     if (log && e->o->verify && !is_lossless(e, first)) return NOT_LOSSLESS;
-    for (size_t i = 0; i < e->ban.n; i += 4) { u32 id; memcpy(&id, e->ban.p + i, 4); e->cnt[id] = 0; }
-    e->ban.n = 0;
+    unban(e);
     g->stat->blocks++; g->stat->in += e->n;
     if (log) {
         g->stat->lines += lines; g->stat->raw_lines += e->raw_lines; g->stat->guided += e->guided;
@@ -1341,6 +1560,7 @@ static void enc_free(Enc *e) {
     free(e->buf); lex_free(&e->lx); tset_free(&e->ts); free(e->th.s);
     buf_free(&e->keys); buf_free(&e->zp); buf_free(&e->def); buf_free(&e->pay); buf_free(&e->ban);
     for (int i = 0; i < NSTREAM; i++) { buf_free(&e->st[i]); buf_free(&e->z[i]); }
+    buf_free(&e->fr[0]); buf_free(&e->fr[1]);
     free(e->succ); free(e->cnt); free(e->gid); free(e->rank); free(e->used); free(e->by_place); free(e->ref); free(e->tid);
     free(e->fin); tset_free(&e->mts); free(e->mem); free(e->out); buf_free(&e->fdef); buf_free(&e->body); buf_free(&e->lit); buf_free(&e->t1); buf_free(&e->t2); buf_free(&e->t3); buf_free(&e->tz);
     for (int i = 0; i < 2; i++) { struct Data *d = i ? &e->pk : &e->col_best; buf_free(&d->val); buf_free(&d->rank); buf_free(&d->same); }

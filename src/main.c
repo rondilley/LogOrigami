@@ -79,7 +79,7 @@ static double peak_mb(void) {
 static void report(const char *name, const Stats *s, int decoded, int verbose, double el, double cpu) {
     static const char *const sn[NSTREAM] = { "template text", "string lengths", "string text", "template table", "line templates",
         "line times", "encodings", "same bits", "integers", "addresses", "hex", "table positions", "string IDs",
-        "inline lengths", "inline text", "raw lengths", "raw or plain text", "relations", "links" };
+        "inline lengths", "inline text", "raw lengths", "raw or plain text", "relations", "links", "fractions", "sequence numbers" };
     double mb = (double)s->in / 1e6;
     fprintf(stderr, "%s: %llu -> %llu bytes, %.2f times smaller\n", name, (unsigned long long)s->in, (unsigned long long)s->out, s->out ? (double)s->in / (double)s->out : 0);
     fprintf(stderr, "  time %.3f s (%.0f MB/s), CPU %.3f s (%.0f MB/s), memory %.0f MB\n", el, mb / (el > 1e-6 ? el : 1e-6), cpu, mb / (cpu > 1e-6 ? cpu : 1e-6), peak_mb());

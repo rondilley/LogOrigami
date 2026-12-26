@@ -93,6 +93,15 @@ int time_iso(const u8 *s, TimeVal *t, int *date_only) {
             }
         }
     }
+    if (s[10] == '-' && s[13] == '.' && s[16] == '.') {    /* YYYY-MM-DD-hh.mm.ss */
+        unsigned h = two(s + 11), mi = two(s + 14), c = two(s + 17);
+        u32 n = h < 24 && mi < 60 && c < 60 ? 19 + fraction(s + 19, t) : 0;
+        if (n && ends(s + n)) {
+            t->f.layout = 8; t->secs = day * 86400 + h * 3600 + mi * 60 + c; t->len = n; *date_only = 0;
+            return 1;
+        }
+        memset(t, 0, sizeof *t);
+    }
     if (cclass[s[10]] & C_WORD) return 0;
     t->secs = day; t->len = 10; *date_only = 1;
     return 1;
@@ -150,6 +159,36 @@ int time_dot(const u8 *s, i64 near, TimeVal *t) {
     u32 n = 14 + fraction(s + 14, t);
     if (!ends(s + n) || !nearest_year((int)m, (int)d, c, near, &t->secs)) return 0;
     t->f.layout = 6; t->len = n;
+    return 1;
+}
+
+/* A number with a maximum of max digits and no zeros at the start. Returns its end, or NULL. */
+static const u8 *short_number(const u8 *s, u32 max, u32 *v) {
+    u32 n = 0; *v = 0;
+    for (; cclass[s[n]] & C_DIGIT; n++) { if (n == max || (n && !*v)) return NULL; *v = *v * 10 + (cclass[s[n]] & 15); }
+    return n ? s + n : NULL;
+}
+/* YYYYMD-h:m:s:mmm, without zeros at the start. 2018111 has two meanings: near selects one.
+   q: the '-' after the date, a number of n digits (6 to 8) with the value date. */
+int time_short(const u8 *q, u32 n, u32 date, i64 near, TimeVal *t) {
+    static const u32 ten[] = { 1, 10, 100, 1000, 10000 };
+    u32 v[4]; const u8 *s = q;
+    for (int i = 0; i < 4; i++) if (*q++ != ":-"[!i] || !(q = short_number(q, 2 + (i == 3), v + i))) return 0;
+    const u32 y = date / ten[n - 4], md = date % ten[n - 4];
+    if (v[0] > 23 || v[1] > 59 || v[2] > 59 || !ends(q) || y < 1900 || y > 2099) return 0;
+    int have = 0;
+    for (u32 k = 1; k <= 2; k++) {                         /* k: digits of the month */
+        const u32 l = n - 4 - k;                           /* digits of the day */
+        if (n - 4 <= k || l > 2) continue;
+        const u32 m = md / ten[l], d = md % ten[l];
+        if (m < ten[k - 1] || d < ten[l - 1] || m > 12 || d > (u32)month_len((int)y, (int)m)) continue;
+        i64 z = day_number((int)y, (int)m, (int)d) * 86400 + v[0] * 3600 + v[1] * 60 + v[2];
+        if (have && (z > near ? z - near : near - z) >= (t->secs > near ? t->secs - near : near - t->secs)) continue;
+        memset(t, 0, sizeof *t);
+        t->secs = z; have = 1;
+    }
+    if (!have) return 0;
+    t->f.layout = T_SHORT; t->f.digits = 3; t->f.fsep = ':'; t->frac = v[3]; t->len = n + (u32)(q - s);
     return 1;
 }
 
@@ -231,6 +270,18 @@ u8 *time_render(u8 *o, const TimeFmt *f, i64 secs, u32 frac, DayCache *c) {
         decw_render(o + 3, (u64)c->d, 2); o[5] = ' ';
         o = clock_render(o + 6, (u32)sod);
         break;
+    case 8:
+        o = date_render(o, day, c); *o = '-';
+        clock_render(o + 1, (u32)sod); o[3] = o[6] = '.';
+        o += 9;
+        break;
+    case T_SHORT:
+        o = decw_render(o, (u64)c->y, 4);
+        o = dec_render(o, (u64)c->m); o = dec_render(o, (u64)c->d); *o++ = '-';
+        o = dec_render(o, (u64)sod / 3600); *o++ = ':';
+        o = dec_render(o, (u64)sod / 60 % 60); *o++ = ':';
+        o = dec_render(o, (u64)sod % 60); *o++ = ':';
+        return dec_render(o, frac);
     case T_EPOCH: return dec_render(o, (u64)secs);         /* the caller did the range test */
     default:
         decw_render(o, (u64)c->d, 2); o[2] = '/';

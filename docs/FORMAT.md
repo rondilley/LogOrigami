@@ -8,7 +8,9 @@
 
 The files in `tests/format1/` are examples of version 1. The tests read them.
 
-Time layouts 6 and 7 became part of version 1 on 2026-12-25, before the first release. A development build from before that change refuses a file that uses them.
+Version 1 has these additions from 2026-12-25, before the first release: time layouts 6 to 9, field types 12 and 13, relations 4 and 5, and streams 19 and 20. A development build from before these changes refuses a file that uses them.
+
+The change of 2026-12-26 for quoted text is only in the encoder. It uses the field type STR, so it did not change the format.
 
 ## Rules
 
@@ -120,18 +122,44 @@ A template does not contain the newline of the line. It has a maximum of 4,096 f
 | 5 | IPV4 | none | Four decimal numbers with no zeros at the start | IP4 |
 | 6 | IPV6 | none | The RFC 5952 form | IP6 |
 | 7 | MAC | u8 separator (`:` or `-`), u8 case (0 low, 1 high) | Six pairs of hex digits | MAC |
-| 8 | STR | none | The bytes of the string | STR |
+| 8 | STR | none | The bytes of the string. They can include spaces and other separators. | STR |
 | 9 | TIME | refer to "Time" | Date and time | INT |
 | 10 | DATE | none | `YYYY-MM-DD` | INT |
 | 11 | CLOCK | none | `hh:mm:ss` | INT |
+| 12 | SIZE | u8 form, refer to "Sizes" | A size, for example `1.39 KB` | none |
+| 13 | UUID | u8 case (0 low, 1 high) | 32 hex digits in groups of 8, 4, 4, 4, and 12, with `-` between the groups | UUID |
 
 A value that does not fit the width is an error. If the decoder cannot write the same text from a type, the encoder must use a different type. For example, `01.2.3.4` is not an IPV4 field.
 
 IPV6 fields do not use the mixed form with an IPv4 address at the end. The encoder writes such a text with other fields.
 
+A UUID field contains all 16 bytes of the text. The version and variant bits have no special function. The encoder writes a UUID that has letters of the two cases with other fields.
+
+### Sizes
+
+A SIZE field has no value and no column. The decoder calculates its text from `n`, the value of the last DEC field before it in the template. For example, `1228 bytes (1.19 KB)` has one DEC field and one SIZE field. The decoder must refuse a template with a SIZE field that has no DEC field before it.
+
+| Bits of the form | Meaning |
+|---|---|
+| 0 to 2 | Digits after the decimal point, 0 to 3. The value 4 means three digits in total. There are 2 digits after the point if the number before the point is less than 10. There is 1 digit if it is less than 100. There are 0 digits for a larger number. Other values are not permitted. |
+| 3 | 0: remove the digits that are not in the text. 1: use the nearest number that has these digits. If two numbers are equally near, use the larger one. |
+| 4 | `k`, the step between units. 0: 1024. 1: 1000. |
+| 5 | 1: write `i` before the `B`, for example `KiB`. |
+| 6 and 7 | 0 |
+
+These steps give the text:
+
+1. If `n` is less than `k`, the text is `n` as a decimal number, a space, and `B`. There are no more steps.
+2. The unit `u` is the largest of 1 to 5 for which `k^u` is not more than `n`. The letters are `K`, `M`, `G`, `T`, and `P`.
+3. If bit 3 is 0, divide `n` by `k` `u - 1` times, and remove the remainder each time. Then divide by `k` to get the number, and remove the digits that are not in the text.
+4. If bit 3 is 1, divide `n` by `k^u` one time and use the nearest number. The number of digits comes from the result of the division. Thus `9.999` gives `10.00`.
+5. The text is the number, a space, the letter of the unit, `i` if bit 5 is 1, and `B`.
+
+The encoder in this source tree uses SIZE only between `(` and `)`, and only if the calculated text is the same as the source. If it is not the same, the encoder writes the number with other fields.
+
 ### Fixed fields
 
-If a field has only one value in all lines of its template in a block, it is not a field. The encoder writes the value as constant text in the template definition, and the field has no column. The decoder does no special step for this.
+If a field has only one value in all lines of its template in a block, it is not a field. The encoder writes the value as constant text in the template definition, and the field has no column. The SIZE fields that use this value also become constant text. The decoder does no special step for this.
 
 The encoder in this source tree does this if the template has 32 lines or more in the block. With fewer lines, it is not sufficiently sure that the value is fixed. A field with one value then stays a field, with the CONST encoding. Date and time fields always stay fields.
 
@@ -170,6 +198,8 @@ The parameters of a TIME field are:
 | 5 | `dd/Mmm/YYYY:hh:mm:ss` |
 | 6 | `MM.DD hh:mm:ss`. The month and the day have two digits. |
 | 7 | Seconds from 1970-01-01 00:00:00, as a decimal number of 10 digits: 1000000000 to 9999999999 |
+| 8 | `YYYY-MM-DD-hh.mm.ss` |
+| 9 | `YYYYMD-h:m:s:f`. The month, the day, the hour, the minute, the second, and the fraction have no zeros at the start. For example, `201811-14:7:0:125` is 2018-01-01 14:07:00.125. |
 
 | Zone form | Text |
 |---|---|
@@ -179,7 +209,9 @@ The parameters of a TIME field are:
 | 3 | `+hhmm` or `-hhmm` |
 | 4 | a space, then `+hhmm` or `-hhmm` |
 
-- The fraction comes after the seconds. The zone comes last. Layouts 4 and 7 cannot have a fraction or a zone.
+- The fraction comes after the seconds. The zone comes last. Layouts 4 and 7 cannot have a fraction or a zone. Layouts 8 and 9 cannot have a zone.
+- Layout 9 always has a fraction with 3 digits and the character `:` before it. Other layouts cannot use this character. The value 5 has the text `5`, not `005`.
+- In layout 9, a date such as `2018111` can have two meanings. The encoder can select each date that gives the correct text. It selects the date with the smallest difference from the line before.
 - The time value is the clock time in the text, as seconds from 1970-01-01 00:00:00. The decoder does not use the zone to change the value.
 - The year is 0001 to 9999 and the calendar is Gregorian. Second 60 and hour 24 are not permitted.
 - Layouts 1 and 6 have no year. The encoder can select each year that gives the correct text. It selects the year with the smallest difference from the line before.
@@ -212,7 +244,42 @@ The first difference, and in form 2 the first difference of each template, is fr
 - These columns contain the signed varint value as an integer without a sign.
 - If a TIME field has a fraction, one more column follows. It contains the fraction digits as an integer.
 
+### Fractions of the line times (stream 19)
+
+This stream is optional. If it is not empty, it contains the fractions of all line times that have a fraction. The columns of these fractions then have the relation FRAC and no other data.
+
+| Byte | Contents |
+|---|---|
+| 0 | Form: 0 or 1 |
+| 1 | `w`, the bytes for each value, 1 to 4 |
+| 2 and subsequent | The high bytes of all values, then the bytes after them, and so on to the low bytes |
+
+In form 0, the values are in the sequence of the lines. In form 1, they are template by template, in the sequence of stream 3.
+
+The decoder calculates the fractions in the sequence of the lines, for the two forms:
+
+1. `p` is the fraction of the line before that has a line time with a fraction. For the first line, `p` is 0.
+2. If the number of digits is different, the decoder changes `p` to the digits of this line. For more digits, it multiplies `p` by a power of ten. For fewer digits, it divides `p` and removes the remainder.
+3. The fraction is `p` plus the value, modulo 10^digits. Each value must be less than 10^digits.
+
+The encoder in this source tree uses the stream if the block has 64 fractions or more. The stream must also be smaller than the usual columns.
+
 ## LOG blocks
+
+### Sequence numbers (stream 20)
+
+Some logs have one counter for the lines of all templates. This stream is optional. If it is not empty, it contains the values of all columns with the relation SEQ. These columns have no other data.
+
+A template can have one SEQ column or none. The field must have the type DEC or DECW. Stream 6 has one byte for each column. Thus the decoder can find the SEQ columns before it decodes the other columns.
+
+The first byte is the form. Then there is one signed varint for each line with a SEQ column:
+
+- Form 0: in the sequence of the lines.
+- Form 1: template by template, in the sequence of stream 3.
+
+For the two forms, the value is the difference from the SEQ value of the line before that has a SEQ column. The first difference is from 0. The arithmetic is modulo 2^64.
+
+The encoder in this source tree examines the first four decimal fields of each template. It uses the stream if 3/4 or more of the differences are from 1 to 128, up or down. The stream must also be smaller than the usual columns.
 
 ### Lines (streams 3, 4, 15, and 16)
 
@@ -225,7 +292,7 @@ The decoder writes a newline after each line. If flag bit 0 is 1, it does not wr
 
 ### Columns
 
-The columns have a constant sequence: the templates in the sequence of stream 3, and the fields of each template from left to right. A column has one value for each line of its template. The decoder counts these lines in stream 4, so the file does not contain the column lengths.
+The columns have a constant sequence: the templates in the sequence of stream 3, and the fields of each template from left to right. SIZE fields have no column. A column has one value for each line of its template. The decoder counts these lines in stream 4, so the file does not contain the column lengths.
 
 Stream 6 has one byte for each column. Bits 0 to 3 are the encoding. Bit 4 is the SAME flag. Bits 5 to 7 are the relation (refer to "Relations").
 
@@ -245,9 +312,10 @@ Stream 6 has one byte for each column. Bits 0 to 3 are the encoding. Bit 4 is th
 | IP4 | 9 | 4 bytes, high byte first | SPLIT | 4 |
 | MAC | 9 | 6 bytes, high byte first | SPLIT | 6 |
 | IP6 | 9 | 16 bytes, high byte first | SPLIT | 16 |
+| UUID | 9 | 16 bytes, in the sequence of the text | SPLIT | 16 |
 | STR | 12 | varint string ID | INLINE | none |
 
-**Values in a TABLE:** for STR and IP6, they have the same form as in PLAIN. For the other classes, each value is a signed varint: the difference from the value before it in the table. The first difference is from 0.
+**Values in a TABLE:** for STR, IP6, and UUID, they have the same form as in PLAIN. For the other classes, each value is a signed varint: the difference from the value before it in the table. The first difference is from 0.
 
 The encoder puts the 128 most frequent values first, then the next 16,256, then the others. Thus the frequent values have positions of one byte. In each of these three groups, the smallest value is first. Addresses of the same network are then adjacent, and their differences are small.
 
@@ -259,7 +327,7 @@ Encodings 6 to 15 are reserved.
 
 ### Relations
 
-A relation uses other data of the block to make the values of a column smaller. Stream 17 has one varint parameter for each column with a relation.
+A relation uses other data of the block to make the values of a column smaller. Stream 17 has one varint parameter for each column with the relation TIME, LINE, or LINK.
 
 | Bits 5 to 7 | Name | Classes | Parameter | Value of the column |
 |---|---|---|---|---|
@@ -267,10 +335,14 @@ A relation uses other data of the block to make the values of a column smaller. 
 | 1 | TIME | INT | Power of ten `p`, 0 to 9 | Line time in seconds × 10^p, plus the signed varint value from the encoding |
 | 2 | LINE | INT, HEX | Distance to an earlier column of the same template | Value of that column in the same line, plus the signed varint value from the encoding |
 | 3 | LINK | all | Distance to an earlier column of the block | Refer to the text below |
+| 4 | FRAC | INT | none | The fraction of the line time, from stream 19 |
+| 5 | SEQ | INT | none | The sequence number, from stream 20 |
 
 - The distance is a number of entries in stream 6, 1 or more. The line time has no entry in stream 6, so it cannot be the source.
 - For TIME and LINE, the encoding contains the difference as an integer without a sign, as a signed varint does. The arithmetic is modulo 2^64.
 - TIME is only permitted if the template has a line time.
+- FRAC is only permitted for the fraction of a line time, and only if stream 19 is not empty. Bits 0 to 4 are 0. The column can be the source of a subsequent column.
+- SEQ is only permitted if stream 20 is not empty. Bits 0 to 4 are 0. The column can be the source of a subsequent column.
 - For LINE and LINK, the two columns must have the same class. For addresses, they must have the same type.
 
 **LINK:** the same value is in a line before or after this line, frequently in a line with a different template. An example is the process number of a session. Stream 18 has one varint `x` for each line of the column:
@@ -303,6 +375,8 @@ Thus `d` is 0 for the last line of the source template before this line, and -1 
 | 16 | Bytes of raw lines, or of a PLAIN block |
 | 17 | Parameters of the relations |
 | 18 | Links |
+| 19 | Fractions of the line times |
+| 20 | Sequence numbers |
 
 ## Why the format has this structure
 

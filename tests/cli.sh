@@ -104,6 +104,40 @@ awk 'BEGIN { for (i = 0; i < 4000; i++) printf "id %d%05d n %d\n", 10000 + i * 7
 for f in dot sec ids; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $f; ok $? "times: $f is lossless"; done
 "$L" -c sec > z; [ "$(wc -c < z)" -lt 700 ]; ok $? "times: seconds since 1970 are line times"
 
+# A size that can be calculated from the number before it uses no space. A size that does not agree stays.
+awk 'BEGIN { for (i = 0; i < 4000; i++) { n = 1024 + i * 7919 % 9000000; k = n / 1024; u = "K"; if (k >= 1024) { k = int(k) / 1024; u = "M" }
+    d = k < 10 ? 100 : k < 100 ? 10 : 1; t = int(k * d) / d; s = sprintf(d == 100 ? "%.2f" : d == 10 ? "%.1f" : "%d", t)
+    printf "app: %d bytes (%s %sB) sent\n", n, s, u > "size"; printf "app: %d bytes sent\n", n > "nosize"
+    printf "app: %d bytes (%d.%02d KB) sent\n", n, i % 7, i % 100 > "badsize" } }'
+for f in size badsize; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $f; ok $? "sizes: $f is lossless"; done
+"$L" -c size > z; "$L" -c nosize > y; [ "$(wc -c < z)" -lt $(($(wc -c < y) + 100)) ]; ok $? "sizes: the text (1.39 KB) uses no space"
+
+# The fractions of the times come from the line before, and two more time formats are known.
+awk 'BEGIN { for (i = 0; i < 6000; i++) { m = i * 13 + i % 5; s = m / 1000; f = m % 1000; h = 3 + int(s / 3600); n = int(s / 60) % 60; s = int(s) % 60; w = i * 7 % 3 ? "open" : "close door"
+    printf "2018-01-02 %02d:%02d:%02d.%03d %s\n", h, n, s, f, w > "msec"; printf "- 2018-01-02-%02d.%02d.%02d.%03d %s\n", h, n, s, f, w > "minus"
+    printf "201812-%d:%d:%d:%d|%s\n", h, n, s, f, w > "short" } }'
+for f in msec minus short; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $f; ok $? "fractions: $f is lossless"
+    [ "$(wc -c < z)" -lt 3000 ]; ok $? "fractions: $f is small"; done
+
+# One sequence number for the lines of all templates.
+awk 'BEGIN { n = 500000; for (i = 0; i < 9000; i++) { r = (r * 7919 + 12347) % 100003; n -= 1 + r % 3; w = r % 5
+    printf "%d %s\n", n, w == 0 ? "disk is full" : w == 1 ? "link up" : w == 2 ? "link down now" : w == 3 ? "fan 3 slow" : "user login failed" } }' > seq
+"$L" --verify -c seq > z && "$L" -dc z | cmp -s - seq; ok $? "sequence numbers: lossless"
+sed 's/^[0-9]* //' seq > noseq; "$L" -c noseq > y; [ $(($(wc -c < z) - $(wc -c < y))) -lt 3000 ]; ok $? "sequence numbers: less than 3 bits for each line"
+
+# A UUID is one value of 16 bytes. Each one is in two lines.
+awk 'function h(n,  s) { s = ""; while (n-- > 0) { r = (r * 7919 + 12347) % 1000003; s = s substr("0123456789abcdef", r % 16 + 1, 1) } return s }
+    BEGIN { for (i = 0; i < 2000; i++) { u = h(8) "-" h(4) "-" h(4) "-" h(4) "-" h(12); printf "open req-%s ok\nclose %s\n", u, u } }' > uuid
+"$L" --verify -c uuid > z && "$L" -dc z | cmp -s - uuid; ok $? "UUIDs: lossless"
+[ "$(wc -c < z)" -lt 34000 ]; ok $? "UUIDs: 17 bytes or less for each different one"
+
+# Quoted text is one string if this is smaller. Without this, each address and program name makes new templates.
+awk 'function n(m) { r = (r * 7919 + 12347) % 1000003; return r % m }
+    BEGIN { for (i = 0; i < 20000; i++) printf "10.0.0.%d \"GET /p%c/q%c%c HTTP/1.1\" %d \"Agent %c%c (%c; X) z\"\n", n(200), 97 + n(26), 97 + n(26), 97 + n(26), 200 + n(3), 97 + n(26), 97 + n(5), 97 + n(26) }' > web
+"$L" --verify -c web > z && "$L" -dc z | cmp -s - web; ok $? "quoted text: lossless"
+"$L" -T1 -c web | cmp -s - z; ok $? "quoted text: the same output with one thread"
+[ "$("$L" -v -c web 2>&1 > /dev/null | sed -n 's/.*templates \([0-9]*\).*/\1/p')" -lt 100 ]; ok $? "quoted text: few templates"
+
 is 2 "-T with a bad number" "$L" -T x log.lgm
 "$L" --verify -c keep | cmp -s - log.lgm; ok $? "--verify gives the same output"
 is 0 "--version" "$L" --version

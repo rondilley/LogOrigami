@@ -6,6 +6,7 @@ Each run gives the same bytes. The random data uses a constant seed.
 """
 import random
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 BLOCK = 16 * 1024 * 1024
@@ -14,6 +15,23 @@ TS = "2026-12-22T00:00:01-08:00 host "
 
 def lines(items, end="\n"):
     return "".join(i + end for i in items).encode()
+
+
+def size_text(n, digits=4, near=False, k=1024, i=""):
+    """n bytes in the largest unit. digits: after the point, or 4 = three digits in total. near: not cut."""
+    if n < k:
+        return f"{n} B"
+    u = 0
+    while u < 4 and n // k ** (u + 1) >= k:
+        u += 1
+    if near:
+        whole, rest, unit = n // k ** (u + 1), n % k ** (u + 1), k ** (u + 1)
+    else:
+        whole, rest, unit = n // k ** (u + 1), n // k ** u % k, k
+    d = digits if digits < 4 else 2 if whole < 10 else 1 if whole < 100 else 0
+    f = (whole * unit + rest) * 10 ** d + (unit // 2 if near else 0)
+    f //= unit
+    return (f"{f // 10 ** d}.{f % 10 ** d:0{d}d}" if d else str(f)) + f" {'KMGTP'[u]}{i}B"
 
 
 def cases():
@@ -85,6 +103,112 @@ def cases():
         999999999, 1000000000, 1000000001, 2147483647, 2147483648, 4294967296, 9999999999, 10000000000)] * 40)
     yield "seconds_1970_and_clock", lines([f"{1145552216 + 60 * i} at 12:{i % 60:02d}:00 on 2006-04-20 until {1145552300 + 60 * i}.25"
                                            for i in range(500)] + ["12:00:00 only"] * 40)
+    # Sizes that the decoder calculates from the number before them, and texts that look like such a size
+    rnd = random.Random(9)
+    counts = [rnd.randrange(1 << rnd.randrange(1, 64)) for _ in range(1500)]
+    counts += [v + d for u in range(1, 7) for k in (1000, 1024) for v in (k ** u, 10 * k ** u, 100 * k ** u) for d in (-1, 0, 1)]
+    counts += [0, 1, 999, 1023, 1024, 2 ** 64 - 1, 2820740, 21600955]
+    for name, form in (("cut", {}), ("near", {"near": True}), ("1000", {"k": 1000}), ("kib_2", {"digits": 2, "near": True, "i": "i"}),
+                       ("whole", {"digits": 0}), ("three", {"digits": 3, "k": 1000, "near": True})):
+        yield f"sizes_{name}", lines([f"app-{n % 7}: sent {n} bytes ({size_text(n, **form)}), {n % 5} errors" for n in counts])
+    rows = []
+    for i, n in enumerate(counts):
+        a, b = size_text(n), size_text(n, 1, True, 1000, "i")
+        rows += [(f"{n} bytes ({a}) and ({b})", f"{n} bytes ({a}) of {n // 3} ({size_text(n // 3)})", f"no number ({a})", f"{n} [{a}]",
+                  f"{n} ({a} )", f"{n} ({a}", f"{n} ({a[:-1]})", f"{n} ({a[:-1]}b)", f"{n} (0{a})", f"{n} ({a})({a})", f"n0{n} ({a})",
+                  f"{n} ({a.replace('.', ',')})", f"{n} ({n + 1} B)", f"{n} (1.2.3.4 B) (1.2345 KB) (. KB) (7. KB) (5 QB)",
+                  f"{n} user{n % 50} {i} ({a})", f"{1766361600 + i} ({size_text(1766361600 + i)}) x")[i % 16]]
+    yield "sizes_mixed", lines(rows)
+    yield "sizes_fixed", lines([f"limit 34151 bytes (33.3 KB), now {n} ({size_text(n)}), limit 34151 (33.3 KB)" for n in counts])
+    yield "sizes_words", lines([f"disk {n} {w}{n % 3} ({size_text(n)}) free" for n in counts[:300] for w in ("byte", "octet", "b", "used", "x", "y", "z")])
+    yield "sizes_words_2", lines([f"disk {n} {'abcdefghijklmnopqrstuvwxyz'[n % 26]}q ({size_text(n)}) free" for n in counts])
+    yield "sizes_change", lines([f"{n} bytes ({size_text(n, i // 100 % 5, i // 300 % 2 == 1)})" for i, n in enumerate(counts)])
+
+    # Times such as 2005-06-03-15.42.50.363779 and 201811-14:7:0:125, and texts that look like them
+    yield "dates_minus", lines([f"R{i % 9} {d} ok" for i, d in enumerate((
+        "2005-06-03-15.42.50.363779", "2005-06-03-15.42.50", "2005-06-03-24.42.50.1", "2005-06-03-15.60.50.1", "2005-02-30-15.42.50.1",
+        "2005-06-03-15.42.50.1234567890", "2005-06-03-15.42.50,123", "2005-06-03-15.42.50.", "2005-06-03-15.42.50Z", "2005-06-03-15.42.50x",
+        "2005-06-03-15:42:50", "2005-06-03-5.42.50", "2005-06-03-15.42", "2005-06-03-15.42.50.5-06", "0001-01-01-00.00.00", "9999-12-31-23.59.59.9"))] * 5)
+    yield "dates_short", lines([f"{d}:{h}|x{i % 3}" for i, (d, h) in enumerate((d, h) for d in (
+        "20171223", "201811", "2018111", "2018121", "2018112", "20181111", "2018229", "2016229", "20180101", "2018011", "2018101", "201801",
+        "201813", "2018131", "20181331", "2018", "20189", "2018999", "18991231", "21001231", "19991231", "2018110", "123456", "201811234")
+        for h in ("0-1:2:3:4",))] + [f"{d}-{h}|y" for d in ("20171223", "201811", "2018111", "2018121") for h in (
+        "0:0:0:0", "23:59:59:999", "24:0:0:0", "1:60:0:0", "1:0:60:0", "1:2:3:1000", "01:2:3:4", "1:02:3:4", "1:2:03:4", "1:2:3:04", "1:2:3:00",
+        "1:2:3", "1:2:3:4:5", "1:2:3:4x", "1:2:3:", "1:2:3:4.5", "111:2:3:4")] * 3)
+    t0, rows = 1514038529606, []
+    for i in range(9000):
+        t0 += rnd.choice((0, 1, 3, 9, 200, 1500, 900000))
+        d = datetime.fromtimestamp(t0 / 1000, timezone.utc)
+        rows.append(f"{d.year}{d.month}{d.day}-{d.hour}:{d.minute}:{d.second}:{t0 % 1000}|{('Step', 'Ext', 'SDM')[rnd.randrange(3)]}|steps {i}")
+    yield "dates_short_year", lines(rows)
+
+    # Fractions of the line time: many forms, different digits in one block, lines without a time, time steps back
+    def stamp(us, digits, form):
+        d = datetime.fromtimestamp(us // 10**6, timezone.utc)
+        f = f"{us % 10**6 * 1000:09d}"[:digits]
+        return d.strftime(("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%b %d %H:%M:%S", "%Y-%m-%d-%H.%M.%S")[form]) + ("." + f if digits else "")
+    for name, forms in (("us", [(6, 3)]), ("ms", [(3, 0)]), ("one", [(1, 1)]), ("ns", [(9, 1)]), ("mixed", [(3, 0), (6, 1), (9, 3), (0, 0), (1, 2), (5, 1), (3, 0)])):
+        us, rows = 1766361600 * 10**6, []
+        for i in range(6000):
+            us += rnd.choice((0, 7, 150, 2000, 14000, 14500, 700000, -3000, 5000000))
+            k = rnd.randrange(5)
+            t = stamp(us, *forms[k % len(forms)])
+            rows.append((f"{t} app: open {i}", f"{t} db: query {rnd.randrange(99)} ms at {stamp(us, 3, 0)}", f"{t} net: up", f"no time {i}",
+                         f"{t} fs: until {stamp(us + 10**6, 6, 0)}")[k])
+        yield f"fractions_{name}", lines(rows)
+    yield "fractions_few", lines([f"{stamp(1766361600 * 10**6 + i * 777, 3, 0)} x" for i in range(63)])
+    yield "fractions_random", lines([f"{stamp(1766361600 * 10**6 + rnd.randrange(10**9), 6, 1)} x{i % 40}y" for i in range(3000)])
+
+    # A sequence number for the lines of all templates: up, down, large, with zeros at the start, with gaps, with other numbers
+    for name, first, steps, text in (("up", 1000, (1, 1, 1, 2, 5), "{}"), ("down", 9000000, (-1, -1, -3, 1, 40), "{}"), ("zeros", 0, (1,), "{:06d}"),
+                                     ("large", 2 ** 64 - 3000, (1, 2, 1), "{}"), ("same", 77, (0, 0, 0, 1), "{}")):
+        n, rows = first, []
+        for i in range(6000):
+            n = max(0, n + rnd.choice(steps)) % 2 ** 64
+            s = text.format(n)
+            rows.append((f"{s} node-{i % 9} up", f"{s} disk {rnd.randrange(10 ** 6)} full", f"<{s}>: 2026-12-22 10:{i // 100:02d}:00 user u{i % 7} ref {s}",
+                         f"no number, {rnd.randrange(50)} errors", f"{rnd.randrange(10 ** 9)} other {s}", f"{s} retry {n + 1 if n < 2 ** 63 else 5}",
+                         f"rec {s} ({size_text(n)}) saved", "text only")[rnd.randrange(8)])
+        yield f"sequence_{name}", lines(rows)
+    yield "sequence_few", lines([f"{i + 500} {'abcdefg'[i % 7]}q" for i in range(70)])
+
+    # UUIDs in the two cases, UUIDs that occur again in other templates, and texts that look like a UUID
+    def uid():
+        h = f"{rnd.getrandbits(128):032x}"
+        return "-".join((h[:8], h[8:12], h[12:16], h[16:20], h[20:]))
+    fixed, special = uid(), ["00000000-0000-0000-0000-000000000000", "ffffffff-ffff-ffff-ffff-ffffffffffff", "12345678-1234-1234-1234-123456789012",
+                             "abcdefab-cdef-abcd-efab-cdefabcdefab", "20171223-1234-4234-8234-123456789012", "abcdefab-1234-1234-1234-123456789012"]
+    open_ids, rows = [uid() for _ in range(4)], []
+    for i in range(6000):
+        if rnd.random() < 0.3:
+            open_ids[rnd.randrange(4)] = uid()
+        u = rnd.choice(open_ids)
+        rows.append((f"[req-{u}] GET /v2/{u}/x", f"{u} open host {fixed}", f"id={{{u.upper()}}} n {i}", f"close {u}", f"{rnd.choice(special)} s",
+                     f"a {uid()} b {u}")[rnd.randrange(6)])
+    yield "uuids", lines(rows)
+    rows = []
+    for u in special + [uid() for _ in range(30)]:
+        rows += [u, u.upper(), u[:-1], u + "0", u + "g", u + "-", u + "-1", "0" + u, "x-" + u, "1-" + u, u + ":" + u, u + "/" + u, u[:20] + u[20:].upper(),
+                 u[:9].upper() + u[9:], u.replace("-", "_"), u.replace("-", ""), u[:8] + "-" + u[14:], u[:23], u[:24], u[:12] + "g" + u[13:], u + "." + u, u + " 2"]
+    yield "uuids_limits", lines(rows)
+    yield "uuids_words", lines([w for k in range(300) for w in (f"abcdefab-{k % 100 + 1000}-1234-1234-12345678901", f"abcdefab-{k % 100 + 1000}-1234-1234-123456789012",
+                                                              f"abcdefab-{k} x", f"deadbeef-{k:04d}-dead-beef-{k:012x}")])
+
+    # Quoted texts: web lines, and quotes in all places that can be a problem for the state machine
+    agents = [f"Mozilla/5.0 (X{k}; rv:{k}.0) Gecko/{20100101 + k} Firefox/{k}.{k % 7}" for k in range(60)] + ["", "-", "curl/8.7.1", "2x", "7 \\\" z"]
+    def web(i):
+        path = "/".join(rnd.choice(["wp", "admin", "a.php", "x1", "007", ".env", "%22", "deadbeef", "img", "css", "q?a=1&b=2"]) for _ in range(rnd.randrange(1, 5)))
+        return (f"10.0.{i % 7}.{rnd.randrange(256)} - - [10/Oct/2025:13:{i // 60 % 60:02d}:{i % 60:02d} -0700] \"GET /{path} HTTP/1.1\" "
+                f"{rnd.choice([200, 302, 404])} {rnd.randrange(9999)} \"{rnd.choice(['', '-', 'http://h/' + path])}\" \"{rnd.choice(agents)}\"")
+    rows = [web(i) for i in range(9000)]
+    yield "quotes_web", lines(rows)
+    odd = ['"', '""', '"""', '""""', '"a', 'a"', '"a"b', '"a""b"', '"1"', '"1', '"1 x) "y"', '"1 x)"', '"1x"', '"abc def', '\\"a b\\"', '"a\\"b" c', '"a\\', '"a\\\\"',
+           '"\\', '"2025-01-02 03:04:05" x', '"Jan  2 03:04:05 h"', '"10.1.2.3"', '"::1"', '"fe80::1"', '"deadbeef12"', '"0x1f"', '"9 KB" (9 KB)', '" "', '5" x 6"',
+           '"a":1,"b":"c d","e":[1,2],"f":{"g":"2025-01-02T03:04:05Z"}', '"\x00"', '"a\x00b" 1', '"\r"', "\"\u00e9 x\"", '"Mon Jan  2" "Tue"']
+    yield "quotes_limits", lines([" ".join(rnd.choice(odd) for _ in range(rnd.randrange(1, 4))) if i % 3 else rows[i] for i in range(9000)])
+    # The first part has no quotes, or a different type of quotes
+    yield "quotes_change", lines([f"{i} plain line {i * 7}" for i in range(60000)] + rows + [f'k="{i % 5}" v="w{i % 3}" n={i}' for i in range(9000)])
+
     yield "time_goes_back", lines([f"2026-12-22T{h:02d}:{m:02d}:00-08:00 host app: tick"
                                    for h, m in ((9, 0), (8, 59), (23, 59), (0, 0), (12, 30))])
     yield "dst_change", lines(["2026-11-01T01:59:59-07:00 host app: x", "2026-11-01T01:00:00-08:00 host app: x",

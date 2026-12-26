@@ -20,3 +20,12 @@
 	* Tests on FreeBSD 14.2.
 	* Do not add an offset to a null pointer when a buffer is empty.
 	* Added two time layouts to format version 1: "MM.DD hh:mm:ss" and seconds since 1970.
+	* Added the field type SIZE to format version 1: a text such as "(1.39 KB)" after its number uses no space.
+	* Added two time layouts to format version 1: "YYYY-MM-DD-hh.mm.ss" and "YYYYMD-h:m:s:mmm".
+	* The fractions of the line times are now differences from the line before, in stream 19 of format version 1.
+	* A sequence number for the lines of all templates is now a difference from the line before, in stream 20 of format version 1.
+	* A quoted text can be one string field. The encoder selects this for each block. Web logs are 28% to 52% smaller at -9.
+	* The tests for the new fields do not read the digits a second time.
+	* The comparison has six more logs that had no part in the work.
+	* Added the field type UUID to format version 1: one value of 16 bytes.
+	* Added a comparison with other template compressors: docs/COMPARISON.md, tests/bench/compare.py.

@@ -1,6 +1,7 @@
 # Private: never in the repository
 *.key.txt
 samples/
+/background/
 .ai-reviews/
 
 # Claude Code: local state

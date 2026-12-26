@@ -75,13 +75,13 @@ const char *dict_add(Dict *d, const Cur in[NSTREAM]) {
     return b.p == b.e ? NULL : "bad string data";
 }
 
-typedef struct { u64 *v; u32 cnt, next; const Tmpl *t; u32 col0, row0; } Local;    /* one template of the block */
+typedef struct { u64 *v; u32 cnt, next; const Tmpl *t; u32 col0, row0, digits, seq; } Local;    /* seq: 1 + the value index of the sequence number, or 0 */    /* one template of the block */
 typedef struct {
     Cur s[NSTREAM]; const u8 *ibase; u32 v6n;
     const Local *loc; u32 nloc, cur, ncol;   /* the template and the column at this time */
 } Ctx;
 
-const u8 stream_of[F_MAX] = { 0, S_INT, S_INT, S_HEX, S_HEX, S_ADDR, S_ADDR, S_ADDR, S_SREF, S_INT, S_INT, S_INT };
+const u8 stream_of[F_MAX] = { 0, S_INT, S_INT, S_HEX, S_HEX, S_ADDR, S_ADDR, S_ADDR, S_SREF, S_INT, S_INT, S_INT, S_INT, S_ADDR };
 
 /* One value of a CONST, PLAIN, or TABLE column. */
 static inline int value(Dec *d, Ctx *x, u8 ty, int st, u64 *v) {
@@ -138,7 +138,7 @@ static const char *values(Dec *d, Ctx *x, u8 ty, u8 e, u64 *v, u32 m) {
         if (!vint(c, &n) || !n || n > m) FAIL("bad value table");
         if (d->loccap < n * 8) { d->loccap = n * 8; d->loc = xrealloc(d->loc, d->loccap); }
         u64 *tb = d->loc;
-        if (ty == F_STR || ty == F_IPV6) { for (u64 i = 0; i < n; i++) if (!value(d, x, ty, st, tb + i)) FAIL("bad column value"); }
+        if (ty == F_STR || addr_width(ty) == 16) { for (u64 i = 0; i < n; i++) if (!value(d, x, ty, st, tb + i)) FAIL("bad column value"); }
         else {
             u64 p = 0, bad = 0;
             for (u64 i = 0; i < n; i++) { if (!vint(c, &k)) FAIL("bad column value"); tb[i] = p += (u64)unzigzag(k); bad |= p; }
@@ -195,6 +195,11 @@ static const Local *source(const Dec *d, Ctx *x, u8 ty, u32 *k) {
     return x->loc + a;
 }
 
+static void add_class(Dec *d, Ctx *x, u8 ty) {
+    if (d->clscap <= x->ncol) { d->clscap = d->clscap * 2 + 256; d->cls = xrealloc(d->cls, d->clscap); }
+    d->cls[x->ncol++] = class_of(ty);
+}
+
 static const char *column(Dec *d, Ctx *x, u8 ty, u64 *v, u32 m) {
     if (x->s[S_ENC].p == x->s[S_ENC].e) FAIL("no column encoding");
     const u8 e = *x->s[S_ENC].p++, rel = e >> 5;
@@ -240,8 +245,7 @@ static const char *column(Dec *d, Ctx *x, u8 ty, u64 *v, u32 m) {
     }
     default: FAIL("unknown relation");
     }
-    if (d->clscap <= x->ncol) { d->clscap = d->clscap * 2 + 256; d->cls = xrealloc(d->cls, d->clscap); }
-    d->cls[x->ncol++] = class_of(ty);
+    add_class(d, x, ty);
     return err;
 }
 
@@ -256,6 +260,82 @@ static const char *range(const Op *o, const u64 *v, u32 m) {
     u64 bad = 0;
     for (u32 i = 0; i < m; i++) bad |= v[i] > hi;
     return bad ? "a value does not fit its width" : NULL;
+}
+
+/* The fractions of the line times, from S_FRAC. The next fields of loc must be 0. */
+static const char *fractions(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u32 *tid, u32 lines) {
+    Cur *c = &x->s[S_FRAC];
+    size_t n = 0; u32 max = 0;
+    for (u64 i = 1; i <= nt; i++) {
+        if ((loc[i].digits = line_digits(ts, loc[i].t))) n += loc[i].cnt;
+        if (loc[i].digits > max) max = loc[i].digits;
+    }
+    if (left(c) < 2 || c->p[0] > FR_COLUMNS || !n) FAIL("bad fractions");
+    const u32 form = c->p[0], w = c->p[1];
+    if (!w || w > 4 || (left(c) - 2) / w < n) FAIL("bad fractions");
+    const u8 *p = c->p + 2;
+    c->p += 2 + w * n;
+#define FRACTION(at) (w == 1 ? p[at] : w == 2 ? (u64)p[at] << 8 | p[n + (at)] : w == 3 ? (u64)p[at] << 16 | (u64)p[n + (at)] << 8 | p[2 * n + (at)] \
+                      : (u64)p[at] << 24 | (u64)p[n + (at)] << 16 | (u64)p[2 * n + (at)] << 8 | p[3 * n + (at)])
+    if (form == FR_COLUMNS) {
+        size_t at = 0;
+        for (u64 i = 1; i <= nt; i++) if (loc[i].digits) {
+            u64 *v = loc[i].v + (size_t)loc[i].cnt * ((u32)loc[i].t->lt + 1);
+            for (u32 k = 0; k < loc[i].cnt; k++) v[k] = FRACTION(at + k);
+            at += loc[i].cnt;
+        }
+    }
+    PrevFrac last = { 0, max };
+    size_t at = 0;
+    for (u32 i = 0; i < lines; i++) {
+        Local *l = loc + tid[i];
+        const u32 g = l->digits;
+        if (!g) continue;
+        u64 *v = l->v + (size_t)l->cnt * ((u32)l->t->lt + 1) + l->next++, r = form == FR_LINES ? FRACTION(at) : *v;
+        const u64 one = pow10tab[g];
+        at++;
+        if (r >= one) FAIL("bad fractions");
+        r += prev_frac(&last, g);
+        *v = last.v = r >= one ? r - one : r; last.digits = g;
+    }
+#undef FRACTION
+    for (u64 i = 1; i <= nt; i++) loc[i].next = 0;
+    return NULL;
+}
+
+/* The sequence numbers, from S_SEQ. S_ENC has one byte for each column, so it shows the columns with this relation. */
+static const char *sequence(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u32 *tid, u32 lines) {
+    Cur *c = &x->s[S_SEQ];
+    const u8 *q = x->s[S_ENC].p, *end = x->s[S_ENC].e;
+    u64 n = 0, z, last = 0;
+    for (u64 i = 1; i <= nt; i++) {
+        const Tmpl *t = loc[i].t;
+        u32 k = 0;
+        for (const Op *o = ts->ops + t->op, *oe = o + t->nop; o < oe; o++)
+            for (u32 j = op_values(o); j; j--, k++) {
+                if ((int)k == t->lt) continue;
+                if (q == end) FAIL("no column encoding");
+                const u8 e = *q++;
+                if (e >> 5 != R_SEQ) continue;
+                if (e != E_REL(R_SEQ) || loc[i].seq || (o->type != F_DEC && o->type != F_DECW)) FAIL("bad sequence numbers");
+                loc[i].seq = k + 1; n += loc[i].cnt;
+            }
+    }
+    if (!n || *c->p > FR_COLUMNS) FAIL("bad sequence numbers");
+    const u8 form = *c->p++;
+    if (form == FR_COLUMNS) for (u64 i = 1; i <= nt; i++) if (loc[i].seq) {
+        u64 *v = loc[i].v + (size_t)loc[i].cnt * (loc[i].seq - 1);
+        for (u32 k = 0; k < loc[i].cnt; k++) if (!vint(c, v + k)) FAIL("bad sequence numbers");
+    }
+    for (u32 i = 0; i < lines; i++) {
+        Local *l = loc + tid[i];
+        if (!l->seq) continue;
+        u64 *v = l->v + (size_t)l->cnt * (l->seq - 1) + l->next++;
+        if (form == FR_COLUMNS) z = *v; else if (!vint(c, &z)) FAIL("bad sequence numbers");
+        *v = last += (u64)unzigzag(z);
+    }
+    for (u64 i = 1; i <= nt; i++) loc[i].next = 0;
+    return NULL;
 }
 
 static inline i64 floor_day(i64 s) { i64 d = s / 86400; return d - (s % 86400 < 0); }
@@ -333,6 +413,9 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
             for (u64 i = 1; i <= nt; i++) loc[i].next = 0;
         }
     }
+    const int infrac = x.s[S_FRAC].p != x.s[S_FRAC].e;
+    if (infrac && (err = fractions(&x, &d->k.ts, loc, nt, tid, lines))) goto done;
+    if (x.s[S_SEQ].p != x.s[S_SEQ].e && (err = sequence(&x, &d->k.ts, loc, nt, tid, lines))) goto done;
     if (x.s[S_LINK].p != x.s[S_LINK].e) {
         if (d->rowcap < lines) { d->rowcap = lines; free(d->row); d->row = xrealloc(NULL, (size_t)lines * 4); }
         for (u32 i = 1, at = 0; i <= nt; i++) { loc[i].row0 = at; at += loc[i].cnt; }
@@ -344,12 +427,22 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
         const Tmpl *t = loc[i].t; u32 m = loc[i].cnt, c = 0;
         vp = loc[i].v; x.cur = (u32)i; loc[i].col0 = x.ncol;
         for (const Op *o = d->k.ts.ops + t->op, *oe = o + t->nop; o < oe; o++) {
-            if (o->type == F_LIT) continue;
-            if ((int)c != t->lt) {
+            if (!op_values(o)) continue;
+            if (loc[i].seq == c + 1) {                      /* the values are here. The column can be a source. */
+                x.s[S_ENC].p++;
+                add_class(d, &x, o->type);
+                if ((err = range(o, vp, m))) goto done;
+            } else if ((int)c != t->lt) {
                 if ((err = column(d, &x, o->type, vp, m)) || (err = range(o, vp, m))) goto done;
             }
             vp += m; c++;
             if (o->type == F_TIME && o->b) {                /* the fraction column */
+                if (infrac && (int)c - 1 == t->lt) {           /* the values are here. The column can be a source. */
+                    if (x.s[S_ENC].p == x.s[S_ENC].e || *x.s[S_ENC].p++ != E_REL(R_FRAC)) BAD("bad column encoding");
+                    add_class(d, &x, F_DEC);
+                    vp += m; c++;
+                    continue;
+                }
                 if ((err = column(d, &x, F_DEC, vp, m))) goto done;
                 u64 hi = pow10tab[o->b], bad = 0;
                 for (u32 k = 0; k < m; k++) bad |= vp[k] >= hi;
@@ -372,7 +465,7 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
                 const Tmpl *t = l->t; u32 m = l->cnt;
                 const u64 *vl = l->v + l->next++;
                 const i64 lt = t->lt >= 0 ? (i64)vl[(size_t)m * (u32)t->lt] : base;
-                int c = 0;
+                int c = 0; u64 num = 0;                    /* the last DEC value */
                 for (const Op *p = ops + t->op, *pe = p + t->nop; p < pe; p++) {
                     if (p->type == F_LIT) {
                         const u8 *s = def + p->off;
@@ -380,13 +473,15 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
                         o += p->len;
                         continue;
                     }
+                    if (p->type == F_SIZE) { o = size_render(o, num, p->a); continue; }
                     v = *vl; vl += m;
                     switch (p->type) {
-                    case F_DEC: o = dec_render(o, v); break;
+                    case F_DEC: num = v; o = dec_render(o, v); break;
                     case F_DECW: o = decw_render(o, v, p->a); break;
                     case F_HEXL: o = hex_render(o, v, p->a, 0); break;
                     case F_HEXU: o = hex_render(o, v, p->a, 1); break;
                     case F_IPV4: o = ipv4_render(o, (u32)v); break;
+                    case F_UUID: o = uuid_render(o, d->v6 + v * 16, p->a); break;
                     case F_IPV6: o = ipv6_render(o, d->v6 + v * 16); break;
                     case F_MAC: o = mac_render(o, v, p->a, p->b); break;
                     case F_STR: {

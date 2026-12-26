@@ -124,6 +124,41 @@ u8 *dec_render(u8 *o, u64 v) {
     return decw_render(o, v, dec_len(v));
 }
 
+/* Writes n as a size: "1.19 KB", or "512 B" if it is less than one unit. A maximum of SIZE_LEN bytes. */
+void size_text(SizeText *t, u64 n, unsigned form) {
+    static const u16 ten[] = { 1, 10, 100, 1000 };
+    const u64 k = form & SIZE_1000 ? 1000 : 1024;
+    u64 unit = k; unsigned u = 0;
+    if (n < k) { *t = (SizeText){ n, 0, 0, 0, 0 }; return; }
+    while (u < 4 && n / unit >= k) { unit *= k; u++; }
+    if (!(form & SIZE_ROUND)) { for (unsigned i = u; i; i--) n /= k; unit = k; }   /* cut one time for each unit */
+    u64 i = n / unit, r = n % unit;
+    const unsigned d = (form & 7) < 4 ? form & 7 : i < 10 ? 2 : i < 100 ? 1 : 0;
+    u64 f = (r * ten[d] + (form & SIZE_ROUND ? unit / 2 : 0)) / unit;              /* the sum is less than 2^61 */
+    if (f == ten[d]) { f = 0; i++; }
+    *t = (SizeText){ i, (u32)f, d, u + 1, !!(form & SIZE_I) };
+}
+u8 *size_render(u8 *o, u64 n, unsigned form) {
+    SizeText t;
+    size_text(&t, n, form);
+    o = dec_render(o, t.whole);
+    if (t.digits) { *o++ = '.'; o = decw_render(o, t.frac, t.digits); }
+    *o++ = ' ';
+    if (t.unit) *o++ = (u8)"KMGTP"[t.unit - 1];
+    if (t.i) *o++ = 'i';
+    *o++ = 'B';
+    return o;
+}
+
+u8 *uuid_render(u8 *o, const u8 a[16], int upper) {
+    const char *dg = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    for (u32 i = 0; i < 16; i++) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) *o++ = '-';
+        *o++ = (u8)dg[a[i] >> 4]; *o++ = (u8)dg[a[i] & 15];
+    }
+    return o;
+}
+
 u8 *hex_render(u8 *o, u64 v, unsigned w, int upper) {
     const char *dg = upper ? "0123456789ABCDEF" : "0123456789abcdef";
     if (!w) w = (unsigned)(67 - __builtin_clzll(v | 1)) / 4;

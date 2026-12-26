@@ -8,7 +8,7 @@ by Ron Dilley <ron@rondilley.com>
 
 logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C.
 
-Logs contain the same text again and again. logami finds the constant text of each line (the template) one time. It stores the times, numbers, and addresses as integers, in columns. Then it compresses the columns with zstd, which is part of the program.
+Logs contain the same text again and again. logami finds the constant text of each line (the template) one time. It stores the times, numbers, and addresses as integers, in columns. If a log has many different quoted texts, as web logs do, it stores each different text one time. Then it compresses the columns with zstd, which is part of the program.
 
 ## Results
 
@@ -16,40 +16,44 @@ These results are from 14 logs with a total of 211 MB, on one core of an AMD Zen
 
 | Program | Times smaller | Compress MB/s | Decompress MB/s | Compress memory MB | Decompress memory MB |
 |---|---|---|---|---|---|
-| logami -1 | 50.1 | 834 | 1651 | 41 | 28 |
-| logami -3 | 61.0 | 585 | 1728 | 55 | 28 |
-| logami -9 | 65.6 | 105 | 1624 | 70 | 28 |
-| zstd -3 | 14.9 | 763 | 1295 | 7 | 7 |
+| logami -1 | 50.2 | 786 | 1624 | 41 | 30 |
+| logami -3 | 61.2 | 544 | 1673 | 55 | 29 |
+| logami -9 | 65.9 | 103 | 1530 | 73 | 29 |
+| zstd -3 | 14.9 | 760 | 1255 | 7 | 7 |
 | zstd -19 | 24.2 | not measured | not measured | 92 | 13 |
 | xz -6 | 21.8 | not measured | not measured | 95 | 11 |
 
-All values in this table are from one run (2026-12-25). Between runs, the speeds are different by some percent. For zstd -3, compression was between 682 and 773 MB/s in six runs.
+All values in this table are from one run (2026-12-26). Between runs, the speeds are different by some percent. For zstd -3, compression was between 682 and 781 MB/s in nine runs.
 
-With more threads, on one log of 960 MB, level 3:
+With more threads, level 3. The log is the public `openssh` log 30 times, 960 MB in total. The speed is source bytes for each second of elapsed time:
 
 | Threads | Compress MB/s | Decompress MB/s | Compress memory MB |
 |---|---|---|---|
-| 1 | 763 | 2924 | 51 |
-| 2 | 1360 | 5100 | 102 |
-| 4 | 2346 | 7597 | 197 |
-| 8 | 4021 | 12599 | 384 |
-| 16 | 4905 | 13375 | 760 |
+| 1 | 719 | 3016 | 48 |
+| 2 | 1268 | 5595 | 97 |
+| 4 | 2253 | 8594 | 188 |
+| 8 | 3731 | 13853 | 360 |
+| 16 | 4528 | 15942 | 703 |
 
 Three of the logs are public samples from the LogHub collection:
 
 | Log | zstd -3 | zstd -19 | xz -6 | logami -3 | logami -9 |
 |---|---|---|---|---|---|
 | apache | 18.9 | 28.8 | 28.4 | 67.1 | 70.4 |
-| linux | 12.3 | 19.6 | 20.0 | 35.8 | 37.6 |
+| linux | 12.3 | 19.6 | 20.0 | 36.1 | 37.9 |
 | openssh | 14.5 | 26.1 | 22.2 | 103.1 | 112.7 |
 
+On ten private web logs, the mean ratio is 41.5 for `logami -3`, 46.7 for `logami -9`, and 26.4 for `zstd -19`.
+
 If the lines of a log are all different, the ratio is near that of zstd.
+
+The logs above also had a part in the development of logami. For results on other logs, and a comparison with DeLog, Denum, LogLite, and CLP, refer to `docs/COMPARISON.md`.
 
 ## Status
 
 The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. The program is not released at this time.
 
-The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. The compressed files are the same on the four systems.
+The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. The compressed files were the same on the four systems. The tests of the last changes ran only on Linux.
 
 ## Install
 

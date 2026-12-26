@@ -40,14 +40,22 @@ typedef int64_t i64;
 
 enum { B_LOG = 1, B_PLAIN, B_DICT, B_END };
 enum { S_TDEF, S_SLEN, S_SBYTES, S_TTAB, S_TID, S_TIME, S_ENC, S_SAME, S_INT, S_ADDR, S_HEX,
-       S_RANK, S_SREF, S_ILEN, S_IBYTES, S_RLEN, S_RBYTES, S_REL, S_LINK, NSTREAM };
-enum { F_LIT, F_DEC, F_DECW, F_HEXL, F_HEXU, F_IPV4, F_IPV6, F_MAC, F_STR, F_TIME, F_DATE, F_CLOCK, F_MAX };
+       S_RANK, S_SREF, S_ILEN, S_IBYTES, S_RLEN, S_RBYTES, S_REL, S_LINK, S_FRAC, S_SEQ, NSTREAM };
+enum { F_LIT, F_DEC, F_DECW, F_HEXL, F_HEXU, F_IPV4, F_IPV6, F_MAC, F_STR, F_TIME, F_DATE, F_CLOCK, F_SIZE, F_UUID, F_MAX };
 enum { E_CONST, E_PLAIN, E_DELTA, E_TABLE, E_SPLIT, E_INLINE, E_MAX };
 #define E_SAME 0x10
 enum { T_ALL, T_BITS, T_COLUMNS };           /* first byte of S_TIME */
+enum { FR_LINES, FR_COLUMNS };               /* first byte of S_FRAC and S_SEQ */
 /* Bits 5 to 7 of a column encoding: the relation to other data. */
-enum { R_NONE, R_TIME, R_LINE, R_LINK, R_MAX };
+enum { R_NONE, R_TIME, R_LINE, R_LINK, R_FRAC, R_SEQ, R_MAX };
 #define E_REL(r) ((r) << 5)
+/* The parameter of F_SIZE. Bits 0 to 2: digits after the point, 0 to 3, or 4 = three digits in total. */
+#define SIZE_ROUND 8                         /* if not, the text is cut */
+#define SIZE_1000 16                         /* units of 1000, not 1024 */
+#define SIZE_I 32                            /* "KiB", not "KB" */
+#define SIZE_FORMS 64
+#define SIZE_OK(f) ((f) < SIZE_FORMS && ((f) & 7) <= 4)
+#define SIZE_LEN 13                          /* the longest text */
 
 /* ---- growable buffer ---- */
 typedef struct { u8 *p; size_t n, cap; } Buf;
@@ -109,10 +117,12 @@ void day_civil(i64 days, int *y, int *m, int *d);
 #define DAY_MAX 2932896     /* 9999-12-31 */
 #define TIME_OK(s) ((s) >= (i64)DAY_MIN * 86400 && (s) < ((i64)DAY_MAX + 1) * 86400)
 #define T_EPOCH 7           /* the layout with only the seconds: a number of 10 digits */
+#define T_SHORT 9           /* the layout with no zeros at the start of a number: YYYYMD-h:m:s:mmm */
 #define EPOCH_OK(s) ((s) >= 1000000000 && (s) <= 9999999999)
 /* Each returns 1 if the text at s has the form. s must have PAD readable bytes after its line. */
 int time_iso(const u8 *s, TimeVal *t, int *date_only);
 int time_month(const u8 *s, i64 near, TimeVal *t);
+int time_short(const u8 *q, u32 n, u32 v, i64 near, TimeVal *t);   /* q: the '-' after a number v of n digits */
 int time_dot(const u8 *s, i64 near, TimeVal *t);
 int time_weekday(const u8 *s, TimeVal *t);
 int time_clf(const u8 *s, TimeVal *t);
@@ -125,8 +135,12 @@ u8 *clock_render(u8 *o, u32 secs);
 /* ---- numbers and addresses ---- */
 u8 *dec_render(u8 *o, u64 v);
 u8 *decw_render(u8 *o, u64 v, unsigned w);
+typedef struct { u64 whole; u32 frac, digits, unit, i; } SizeText;   /* unit: 0 is bytes, 1 is K. i: 'i' after the unit */
+void size_text(SizeText *t, u64 n, unsigned form);
+u8 *size_render(u8 *o, u64 n, unsigned form);
 u8 *hex_render(u8 *o, u64 v, unsigned w, int upper);
 u8 *ipv4_render(u8 *o, u32 v);
+u8 *uuid_render(u8 *o, const u8 a[16], int upper);
 u8 *ipv6_render(u8 *o, const u8 a[16]);
 u8 *mac_render(u8 *o, u64 v, u8 sep, int upper);
 unsigned ipv6_parse(const u8 *s, u8 a[16]);       /* text length, or 0 */
@@ -134,12 +148,15 @@ extern const u64 pow10tab[20];
 
 /* ---- templates ---- */
 typedef struct {
-    u8 type, a, b, c;         /* DECW, HEX: a=width. MAC: a=sep b=case. TIME: a=layout b=digits c=fsep d=zone */
-    u8 d, is_0x, pad[2];
+    u8 type, a, b, c;         /* DECW, HEX: a=width. SIZE: a=form. UUID: a=case. MAC: a=sep b=case. TIME: a=layout b=digits c=fsep d=zone */
+    u8 d, is_0x;
+    u8 quoted, pad;           /* quoted: encoder: a field directly after an opening quote */
     u32 len;                  /* literal: bytes. TIME: zone minutes (int) */
     u32 off;                  /* literal: offset in Tset.def */
     u32 key;                  /* literal: offset of this element in the lexer key */
 } Op;
+/* The values of an element. SIZE has none: its text comes from the last DEC field before it. */
+static inline unsigned op_values(const Op *o) { return o->type == F_LIT || o->type == F_SIZE ? 0 : 1 + (o->type == F_TIME && o->b); }
 typedef struct {
     u32 op, nop;              /* range in Tset.ops */
     u32 nval, minlen;         /* columns plus line time; smallest text length */
@@ -147,7 +164,8 @@ typedef struct {
     int lt;                   /* value index of the line time, or -1 */
     u32 def, deflen;          /* range in Tset.def */
     u32 key, keylen;          /* encoder: range in Lex keys */
-    u32 guide;                /* encoder: 1 = the expected-template path is safe */
+    u32 guide;                /* encoder: the expected-template path is safe. Bit 0: with Lex.quote 0, bit 1: with 1 */
+    u32 quotes;               /* encoder: bytes of the key in quoted text */
     u32 hash;                 /* encoder: of the definition */
 } Tmpl;
 typedef struct {
@@ -165,6 +183,19 @@ static inline u64 dict_cost(const Tset *s, u64 nstr, u64 str_bytes) {
     return s->def.n + 24 * (u64)s->nop + 48 * (u64)s->n + str_bytes + 4 * nstr;
 }
 
+/* The digits in the fraction of the line time of t. */
+static inline u32 line_digits(const Tset *s, const Tmpl *t) {
+    if (t->lt < 0) return 0;
+    const Op *o = s->ops + t->op;
+    while (o->type != F_TIME) o++;
+    return o->b;
+}
+/* S_FRAC: the fraction of the line before, in units of the fraction of this line. */
+typedef struct { u64 v; u32 digits; } PrevFrac;
+static inline u64 prev_frac(const PrevFrac *p, u32 digits) {
+    return p->digits == digits ? p->v : p->digits < digits ? p->v * pow10tab[digits - p->digits] : p->v / pow10tab[p->digits - digits];
+}
+
 /* ---- lexer ---- */
 #define LINE_VALUES (2 * TMPL_FIELDS + 16)
 #define FP_HEADER 1u          /* start-of-line timestamp without the state machine */
@@ -176,13 +207,19 @@ typedef struct {
     u64 *val; u32 nval;       /* values of this line. The caller gives LINE_VALUES places. */
     u32 nfield;
     const u8 *num_end;        /* end of the last DEC or DECW field */
+    u32 dec_at;               /* 1 + the place in val of the last DEC field, or 0 */
+    u8 form;                  /* form of the last SIZE field in this block */
     const u8 *block;
-    u8 *v6; u32 nv6, v6cap;   /* IPv6 addresses of the block, 16 bytes each */
-    i64 near;                 /* time of the line before: selects the year of layouts 1 and 6 */
+    u8 *v6; u32 nv6, v6cap;   /* IPv6 addresses and UUIDs of the block, 16 bytes each */
+    i64 near;                 /* time of the line before: selects the date of layouts 1, 6, and 9 */
     TimeVal lt; const u8 *lt_text;   /* FP_SAMETIME */
     u32 *pos;                 /* guided parse: source offset of each op */
     unsigned fast;
+    u8 quote;                 /* 1 = a quoted text that does not start with a digit is one STR field */
+    u8 qstate;                /* Q_OUT, Q_START, Q_IN: the place of the next byte */
 } Lex;
+enum { Q_OUT, Q_START, Q_IN };
+static inline u8 quote_step(u8 st, u8 c) { return c == '"' ? (st == Q_OUT ? Q_START : Q_OUT) : st == Q_START ? Q_IN : st; }
 void lex_init(Lex *x, unsigned fast, u32 block);
 void lex_free(Lex *x);
 void lex_block(Lex *x, const u8 *block);
@@ -194,6 +231,7 @@ const u8 *lex_line(Lex *x, const u8 *p);
 const u8 *lex_guided(Lex *x, const Tset *s, const u8 *keys, const Tmpl *t, const u8 *p, const u8 *end, const u8 **resume);
 const u8 *lex_resume(Lex *x, const u8 *q);
 int tmpl_guidable(const Tmpl *t, const u8 *key);
+void tmpl_quotes(Tset *s, Tmpl *t);                /* sets Op.quoted, quotes, and bit 1 of guide */
 void key_to_def(const u8 *key, u32 n, Buf *def);
 
 /* ---- one block, decoder side ---- */
@@ -217,8 +255,8 @@ typedef struct {              /* the memory of one decoder thread */
 } Dec;
 extern const u8 stream_of[F_MAX];                  /* the stream with the values of each field type */
 /* Columns of the same class can have an R_LINK relation. The fraction of a time is F_DEC. */
-static inline u8 class_of(u8 ty) { return ty == F_IPV4 || ty == F_MAC || ty == F_IPV6 ? ty : stream_of[ty]; }
-static inline u32 addr_width(u8 ty) { return ty == F_IPV4 ? 4 : ty == F_MAC ? 6 : ty == F_IPV6 ? 16 : 0; }
+static inline u8 class_of(u8 ty) { return ty == F_IPV4 || ty == F_MAC || ty == F_IPV6 || ty == F_UUID ? ty : stream_of[ty]; }
+static inline u32 addr_width(u8 ty) { return ty == F_IPV4 ? 4 : ty == F_MAC ? 6 : ty == F_IPV6 || ty == F_UUID ? 16 : 0; }
 void dict_init(Dict *d, u32 max_tmpl, u32 max_dict);
 void dict_free(Dict *d);
 /* Gets the memory for the new entries in s. After this, dict_add does not move the data, so other threads
