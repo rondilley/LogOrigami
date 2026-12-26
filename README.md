@@ -10,6 +10,8 @@ logami is a lossless compressor for text logs. It is a small command line progra
 
 Logs contain the same text again and again. logami finds the constant text of each line (the template) one time. It stores the times, numbers, and addresses as integers, in columns. If a log has many different quoted texts, as web logs do, it stores each different text one time. Then it compresses the columns with zstd, which is part of the program.
 
+[How LogOrigami works](docs/HOW-IT-WORKS.md) explains the method with diagrams.
+
 ## Results
 
 These results are from 14 logs with a total of 211 MB, on one core of an AMD Zen 5 processor. The speed is source bytes for each second of CPU time.

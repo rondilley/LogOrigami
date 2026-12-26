@@ -3,7 +3,7 @@ bin_PROGRAMS = logami
 man_MANS = logami.1
 bashcompdir = $(datadir)/bash-completion/completions
 dist_bashcomp_DATA = completions/logami
-dist_doc_DATA = README.md docs/FORMAT.md
+dist_doc_DATA = README.md docs/FORMAT.md docs/HOW-IT-WORKS.md
 
 AM_CFLAGS = -std=gnu11 -pthread $(EXTRA_CFLAGS)
 WARN = -Wall -Wextra -Wshadow -Wstrict-prototypes -Wpointer-arith

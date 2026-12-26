@@ -8,9 +8,10 @@ The comparison with other template compressors started on Windows and was comple
 
 1. `docs/COMPARISON.md`: the comparison with DeLog, Denum, LogLite, and CLP.
 2. `README.md`: what logami does, and the measured results.
-3. `docs/FORMAT.md`: file format version 1.
-4. `docs/PLAN.md`: the design, the experiments, and the decisions.
-5. `tasks/todo.md`: the tasks that are done and open.
+3. `docs/HOW-IT-WORKS.md`: the method, with diagrams.
+4. `docs/FORMAT.md`: file format version 1.
+5. `docs/PLAN.md`: the design, the experiments, and the decisions.
+6. `tasks/todo.md`: the tasks that are done and open.
 
 ## The second review (2026-12-26)
 

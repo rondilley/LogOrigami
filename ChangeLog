@@ -1,6 +1,7 @@
 2026-12-26  Ron Dilley  <ron@rondilley.com>
 
 	* Version 0.1.0 is complete.
+	* Added docs/HOW-IT-WORKS.md: an explanation of the method, with diagrams.
 	* lex_resume: corrected two heap overflows, for a line with many "::1" fields and for a line with millions of NUL bytes.
 	* hash_bytes: the multiplier is now random also. Before, some texts had the same hash for each seed.
 	* merge, int_column: limits for the memory and the time of hostile logs.
