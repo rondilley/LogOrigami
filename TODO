@@ -7,24 +7,39 @@ Short-term:
 
 Long-term:
 ----------
-* An index of compressed files, and a search function that uses it (the next
-  feature). The example is logpi with its search program spi:
-  https://github.com/rondilley/logpi
-  - Goal: find all lines with a value, for example an address, and write only
-    these lines. Do not decompress the full file.
-  - Start with the fields that logpi indexes: IPv4, IPv6, and MAC addresses.
-    logami has a field type for each of them. Then add numbers, UUIDs, and
-    strings.
-  - The columns contain the values of each field, but they are not a full index.
-    Without an index, a search must decompress the columns of each block.
-    An index must show which blocks, and possibly which lines, contain a value.
-  - A value can also be in other places: in the constant text of a template (a
-    field with only one value), in a string (quoted text), in a raw line, and in
-    a PLAIN block. The search must find it there also.
-  - Decide: an index in a second file, as the .lpi file of logpi, or in the .lgm
-    file. The second file does not change format version 1.
-  - Decide: make the index during compression, or subsequently from a .lgm file.
-  - Measure: the size of the index, the time to make it, and the search time.
-    Compare them with logpi and spi, and with "logami -dc FILE | grep".
+* A search function for compressed files, and an index for it (the next feature).
+  The design and the measurements are in docs/INDEX-PLAN.md.
+  - Compare the search terms with the templates and strings, not with the lines.
+  - Examine the encoded columns, and write only the lines that agree.
+  - The index shows which blocks use a template, a string, or an address. It can
+    change only the speed, not the result.
+* ON HOLD - Known templates: edit, tag, and label them. The user tells
+  logami about a known log structure and its key fields, so that logami does
+  better and faster work on it.
+  The plan and the measurements are in docs/TEMPLATES-PLAN.md. They show that the
+  gain is in the search and the index, not in the ratio or the compression speed.
+  - Goal: a template file that the user can edit. It contains templates, a name
+    or a tag for each template, and a label for each field, for example
+    "source address" or "user".
+  - Write the templates of a log to this file, as "tmpltr -w" does. The user then
+    edits the file and gives it to logami for subsequent logs.
+  - Ratio: small logs start with known templates. The user can also show that a
+    word without a digit is a field, for example a user name. At this time,
+    logami must find this with a merge of 16 or more templates.
+  - Speed: the fast paths of the lexer can use the known templates from the
+    first line. The merge and the tests for quoted text have less work.
+  - Key fields: the index can use only the fields that the user selects. A search
+    can use a label, for example all lines where "user" is "root".
+  - A template that is not correct must not cause data loss. If a line does not
+    agree with a known template, logami uses the usual method.
+  - Decide: put the known templates in each .lgm file, or refer to the template
+    file. The file header has a field for the ID of a start dictionary, but
+    that field must be 0 in format version 1. Thus a reference is a format
+    change. A .lgm file that contains all its templates is complete without a
+    second file.
+  - Decide: where to store the tags and labels. Format version 1 has no position
+    for them.
+  - Measure: the ratio and the speed with and without known templates, for small
+    and large logs.
 * Read only the blocks of a time range. The block headers contain the first line
   time. This can be a part of the search.

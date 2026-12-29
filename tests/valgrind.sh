@@ -15,6 +15,9 @@ v="$V -q --error-exitcode=99 --leak-check=full --show-leak-kinds=all --errors-fo
 $v $B/logami -9 -c "$s" > "$s.z" 2> "$s.e1" || { r=1; cat "$s.e1"; }
 $v $B/logami -dc "$s.z" 2> "$s.e2" | cmp -s - "$s" || r=1
 [ -s "$s.e2" ] && { r=1; cat "$s.e2"; }
+# The index, and a search with it. Exit 1 is correct: no line agrees.
+$v $B/logami --index "$s.z" 2> "$s.e2" || { r=1; cat "$s.e2"; }
+for w in 10 10.0.0.1; do $v $B/logami -T 2 --search $w "$s.z" > /dev/null 2> "$s.e2"; [ $? -gt 1 ] && { r=1; cat "$s.e2"; }; done
 # Damage: one changed byte, and a file that stops early. An error message is correct, exit 99 is not.
 z=$(wc -c < "$s.z")
 head -c $((z * 2 / 3)) "$s.z" > "$s.d1"

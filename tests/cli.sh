@@ -171,6 +171,63 @@ is 1 "--memory with --recover" "$L" --memory 60 --recover -c z
 is 1 "-M: a dictionary above the limit" "$L" -M 1 -t web.lgm9
 is 2 "-M with a bad number" "$L" -M x -t z
 
+# Search. The addresses are in fields, in other text, and in a block without columns. tests/search has more tests.
+awk 'BEGIN { for (i = 0; i < 40000; i++) { a = "10.1." i % 7 "." i % 251; b = sprintf("2001:db8::%x", i % 1000)
+    printf "Dec 12 10:%02d:%02d h app[%d]: open %s port %d from %s\n", i / 60 % 60, i % 60, i % 99, a, i * 7919 % 60000, b
+    if (i % 100 == 0) printf "\"GET http://%s/x\" ip%s %s.443 mac 00:1A:2b:3c:4d:%02x\n", a, a, a, i / 100 % 256 } }' > addr
+"$L" -c addr > addr.lgm
+is 0 "--search: an IPv4 address" "$L" --search 10.1.3.3 addr.lgm
+grep -E '(^|[^0-9a-z.])10\.1\.3\.3([^0-9a-z]|$)' addr | cmp -s - out; ok $? "--search: the same lines as grep"
+"$L" --search 010.001.003.003 < addr.lgm | cmp -s - out; ok $? "--search: a pipe, and zeros at the start"
+is 0 "--search: an IPv6 address" "$L" --search 2001:0DB8:0::1f addr.lgm
+grep 'from 2001:db8::1f$' addr | cmp -s - out; ok $? "--search: IPv6 by value"
+is 0 "--search: a MAC address" "$L" --search 001a.2b3c.4d07 addr.lgm
+grep '4d:07$' addr | cmp -s - out; ok $? "--search: MAC by value"
+is 1 "--search: no result" "$L" --search 10.1.9.33 addr.lgm
+[ ! -s out ] && [ ! -s err ]; ok $? "--search: no output without a result"
+is 0 "--search: a word" "$L" --search from addr.lgm
+grep -E '(^|[^0-9A-Za-z])from([^0-9A-Za-z]|$)' addr | cmp -s - out; ok $? "--search: the same lines as grep for a word"
+is 1 "--search: a part of a word" "$L" --search fro addr.lgm
+is 0 "--search: two terms" "$L" --search from --search 10.1.3.3 addr.lgm
+grep from addr | grep -E '(^|[^0-9a-z.])10\.1\.3\.3([^0-9a-z]|$)' | cmp -s - out; ok $? "--search: only lines with the two terms"
+is 0 "--count" "$L" --count --search 10.1.3.3 addr.lgm
+"$L" --search 10.1.3.3 addr.lgm | wc -l | tr -d ' ' | cmp -s - out; ok $? "--count: the number of lines"
+is 1 "--count: no result" "$L" --count --search nothing addr.lgm
+[ "$(cat out)" = 0 ]; ok $? "--count: 0"
+"$L" --count --search from addr.lgm addr.lgm > out; [ "$(grep -c '^addr.lgm:[0-9]' out)" = 2 ]; ok $? "--count: the names of two files"
+is 0 "--summary" "$L" --summary --search from addr.lgm
+[ "$(awk 'NR > 1 { n += $1 } END { print n }' out)" = "$("$L" --count --search from addr.lgm)" ]; ok $? "--summary: all lines"
+grep -q '<IPV4>' out; ok $? "--summary: templates"
+printf 'what? a*b\nother\n' | "$L" -c > star.lgm; [ "$("$L" --search 'a*b' star.lgm)" = 'what? a*b' ] && [ "$("$L" --search '?' star.lgm)" = 'what? a*b' ]; ok $? "--search: wildcards are usual characters"
+"$L" --search 10.1.3.3 addr.lgm > one; is 0 "--index" "$L" --index addr.lgm
+[ -s addr.lgm.lgi ]; ok $? "--index: makes FILE.lgm.lgi"
+is 0 "--search with an index" "$L" -v --search 10.1.3.3 addr.lgm
+cmp -s out one; ok $? "--search: the same output with an index"
+grep -q 'index rejected' err; ok $? "--search -v: it used the index"
+"$L" -v --no-index --search 10.1.3.3 addr.lgm 2>&1 > /dev/null | grep -q 'index'; [ $? = 1 ]; ok $? "--no-index"
+is 0 "--index: writes over an old index" "$L" --index addr.lgm
+cp addr.lgm copy.lgm; echo text > copy.lgm.lgi; is 1 "--index: does not write over a different file" "$L" --index copy.lgm
+is 0 "--search: a file that is not an index" "$L" --search 10.1.3.3 copy.lgm
+cmp -s out one && grep -q 'did not use it' err; ok $? "--search: it shows a message and finds the lines"
+cp star.lgm copy2.lgm; cp addr.lgm.lgi copy2.lgm.lgi; "$L" --search other copy2.lgm > out 2> err; [ "$(cat out)" = other ] && grep -q 'not from this file' err; ok $? "--search: the index of a different file"
+for i in 1 2; do awk -v v=$i 'BEGIN { for (i = 0; i < 200000; i++) printf "Dec 12 10:%02d:%02d gw app[%d]: open 10.9.%d.%d\n", i / 60 % 60, i % 60, i % 40, i == 70000 ? 9 : i % 4, i == 70000 ? v : 3 + i % 240 }' > same$i; "$L" same$i; done
+"$L" --index same1.lgm; cp same1.lgm.lgi same2.lgm.lgi; "$L" --search 10.9.9.2 same2.lgm > out 2> err
+[ "$(wc -c < same1.lgm)" = "$(wc -c < same2.lgm)" ] && [ "$(wc -l < out)" = 1 ] && grep -q 'not from this file' err; ok $? "--search: the index of a different file with the same size"
+is 1 "--index: two files end to end" "$L" --index two; [ ! -e two.lgi ]; ok $? "--index: no incomplete index"
+is 2 "--index with a pipe" "$L" --index < addr.lgm
+is 2 "--index with --search" "$L" --index --search 1.1.1.1 addr.lgm
+is 2 "--count without --search" "$L" --count addr.lgm
+is 2 "--count and --summary" "$L" --count --summary --search from addr.lgm
+is 2 "--search: no text" "$L" --search '' addr.lgm
+is 2 "--search: a text that is too long" "$L" --search "$(printf '%0251d' 0)" addr.lgm
+is 2 "--search with -d" "$L" -d --search 1.1.1.1 addr.lgm
+is 2 "--search: a file that does not exist" "$L" --search 1.1.1.1 nothing
+is 2 "--search: not a logami file" "$L" --search 1.1.1.1 addr
+head -c 3000 addr.lgm > short; is 2 "--search: a file that is not complete" "$L" --search 10.1.3.33 short
+cat addr.lgm addr.lgm > two; "$L" --search 10.1.3.3 two | wc -l > n2; "$L" --search 10.1.3.3 addr.lgm addr.lgm | wc -l | cmp -s - n2; ok $? "--search: two files, separate or end to end"
+"$L" -T1 --search 10.1.3.3 addr.lgm > one; "$L" -T4 --search 10.1.3.3 addr.lgm | cmp -s - one; ok $? "--search: the same output with 1 and 4 threads"
+"$L" -v --search 10.1.3.3 addr.lgm 2>&1 > /dev/null | grep -q 'lines agree'; ok $? "--search -v"
+
 is 2 "-T with a bad number" "$L" -T x log.lgm
 "$L" --verify -c keep | cmp -s - log.lgm; ok $? "--verify gives the same output"
 is 0 "--version" "$L" --version

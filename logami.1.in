@@ -11,6 +11,10 @@ logami \- lossless compressor for log files
 .RB [ \-o
 .IR FILE ]
 .RI [ FILE " ...]"
+.br
+.B logami \-\-search
+.I TERM
+.RI [ FILE " ...]"
 .SH DESCRIPTION
 .B logami
 compresses text logs.
@@ -73,6 +77,52 @@ If
 .B logami
 makes the file name, it does not write through a symbolic link.
 .TP
+.BR \-\-search " \fITERM\fR"
+Write the lines of the compressed files that contain
+.IR TERM ,
+to the standard output.
+If you use this option more than one time, a line must contain all the terms. The maximum is 16 terms.
+.IP
+An IPv4, IPv6, or MAC address, or a UUID, agrees by its value: the letter case and zeros at the start are not important.
+It must be a full address: 10.1.2.3 does not find 10.1.2.30.
+.IP
+All other terms are texts, for example a word, a number, or some words. A text has a maximum of 250 bytes.
+It agrees by its bytes, so the letter case is important.
+If it starts or ends with a letter or a digit, there must be no other letter or digit there:
+22 finds "port 22" and "10.22.1.1", but not "220" or "ssh22".
+The character "_" is not a letter here, so foobar finds "foobar_hello".
+.IP
+It does not decompress the full file.
+The output is the same for each number of threads.
+For a pipe, or for compressed files end to end in one file, the search uses one thread.
+With
+.BR \-v ,
+it shows the number of lines, the time, and the number of blocks with a result.
+.TP
+.B \-\-count
+With
+.BR \-\-search :
+show the number of lines, not the lines. With more than one file, it also shows the name of each file.
+.TP
+.B \-\-summary
+With
+.BR \-\-search :
+show each template of the lines, with the number of lines and the lowest and highest time.
+A field of the template has its type as its name, for example <IPV4>.
+.TP
+.B \-\-index
+Make an index for each compressed file. The name of the index is the name of the file with
+.B .lgi
+after it.
+With an index, the search does not read the blocks that cannot contain the term. The lines are the same.
+If you change the compressed file, make the index again. The search finds an index that does not agree, shows a message, and does not use it.
+The search does not find damage in a block that it does not read.
+.TP
+.B \-\-no\-index
+With
+.BR \-\-search :
+do not use the index.
+.TP
 .BR \-k ", " \-\-keep
 Keep the source files. This is always so. The option is here because other compressors have it.
 .TP
@@ -120,6 +170,10 @@ did not get all the text. The program continues with the subsequent files.
 .TP
 .B 2
 The options are not correct.
+.PP
+With
+.BR \-\-search :
+0 if a line contains all terms, 1 if there is no such line, and 2 for an error.
 .SH EXAMPLES
 .TP
 Compress a log and show the results:
@@ -127,6 +181,15 @@ Compress a log and show the results:
 .TP
 Decompress to the standard output and find text:
 .B logami \-dc syslog.lgm | grep sshd
+.TP
+Find an address without decompression of the full file:
+.B logami \-\-search 10.1.2.3 syslog.lgm
+.TP
+Count the lines that contain an address and a text:
+.B logami \-\-count \-\-search 10.1.2.3 \-\-search \(dqFailed password\(dq auth.lgm
+.TP
+Show what occurred with an address:
+.B logami \-\-summary \-\-search 10.1.2.3 auth.lgm
 .TP
 Compress the output of a different program:
 .B journalctl | logami > journal.lgm

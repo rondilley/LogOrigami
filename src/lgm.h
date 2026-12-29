@@ -264,6 +264,18 @@ typedef struct {              /* the dictionary of the file */
     Buf sbytes;
     u32 max_tmpl, max_dict;
 } Dict;
+#define STR_INLINE ((u64)1 << 63)                  /* a STR value: offset in S_IBYTES << 32 | length. If not, a string ID. */
+typedef struct {              /* one template of the block. Entry 0 is for the raw lines. */
+    u64 *v; u32 cnt, next;    /* v: cnt values of the first column, then of the next */
+    const Tmpl *t;
+    u32 col0, row0, digits;
+    u32 seq;                  /* 1 + the value index of the sequence number, or 0 */
+} Local;
+typedef struct {
+    Cur s[NSTREAM]; const u8 *ibase; u32 v6n;
+    const Local *loc; u32 nloc, cur, ncol;   /* the template and the column at this time */
+    i64 base;                                /* the first line time of the block */
+} Ctx;
 typedef struct {              /* the memory of one decoder thread */
     Dict k;                   /* a copy of the structure, not of the data */
     Quota q;                  /* for the memory below. dec_init sets no limit. */
@@ -295,8 +307,30 @@ void dec_drop(Dec *d);                             /* frees the memory, but keep
 extern const char dict_large[];                    /* the message of dict_add for a dictionary above max_dict */
 const char *dict_add(Dict *d, const Cur s[NSTREAM]);
 const char *dec_log(Dec *d, const Cur s[NSTREAM], u32 lines, u32 raw, int no_nl, i64 first_time, u8 *out, const u8 *cmp);
+/* Parts of dec_log, for part.c. dec_line writes one line without its '\n', and returns the end or NULL. */
+const char *dec_fractions(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u32 *tid, u32 lines);
+const char *dec_sequence(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u32 *tid, u32 lines);
+u8 *dec_line(Dec *d, const Ctx *x, const Local *l, u32 row, u8 *o, const u8 *lim, const char **why);
 
 /* ---- files ---- */
+#define DICT_STREAMS (1u << S_TDEF | 1u << S_SLEN | 1u << S_SBYTES)
+typedef struct {              /* the memory for one block, and the fields of its header */
+    void *z;                  /* ZSTD_DCtx */
+    Mem pay, arena, text;     /* dec.q is the limit for these also */
+    Dec dec;
+    int stop;                 /* there is not sufficient memory for this thread */
+    Cur s[NSTREAM];
+    u32 seq, raw, lines, ns, len, num, t0, s0; u8 type, no_nl; i64 first; u64 sum, paysum, limit;
+} Job;
+extern const u8 lgm_magic[8];
+/* These return NULL, or the reason for the error. */
+const char *file_header(const u8 h[FILE_HDR], u32 *maxb, u32 *maxt, u32 *maxd);
+const char *block_header(const u8 h[BLOCK_HDR], u32 maxb, Job *j);
+/* Finds the streams of the payload, and decompresses those in the mask. They can have most bytes. */
+const char *streams(void *z, const u8 *pay, size_t n, u32 ns, u64 limit, u32 mask, u64 most, Quota *q, Mem *m, Cur s[NSTREAM]);
+/* The parts of the memory limit for the dictionary and for one block. */
+u32 dict_part(u64 mem);
+u64 block_part(u64 mem);
 typedef struct {
     u64 in, out, lines, raw_lines, blocks, plain_blocks, templates, strings, guided;
     u64 sraw[NSTREAM], sz[NSTREAM], dict_copy;
@@ -318,4 +352,95 @@ int lgm_decompress(FILE *in, FILE *out, int threads, u64 mem, Stats *st, char er
 /* Writes all blocks that are good. in must be a file on disk. It shows the damage on stderr if name is not
    NULL. Returns 1 if it did not get all the text. */
 int lgm_recover(FILE *in, FILE *out, const char *name, u64 mem, Stats *st, char err[256]);
+
+/* ---- a part of a block, for the search ----
+ * It decodes only the values that the selected lines use. A row is the place of a line in its template: 0 is the
+ * first line of the block with this template. */
+typedef struct {
+    u64 at;                   /* the place of its first value in Dec.val. The bits have the same places. */
+    u32 tmpl, op, source;     /* source: for R_LINE and R_LINK, a column before this one */
+    u32 rows, given, n;       /* given: rows without a link. n: values in the file, without those of E_SAME */
+    u32 link, link_end, same, data, rank;   /* the places in the streams. E_INLINE: data in S_ILEN, and rank in S_IBYTES */
+    u8 ty, e, hit, need;      /* hit, need: it has one of these bits, or more */
+} Column;
+typedef struct {
+    const Job *j; Dec *d; void *z;
+    Ctx x;
+    Mem arena[8], cols, first, hits, need, sel, eq, counts;
+    u32 counted[16], ncounted;                     /* the templates with a table in counts: refer to lines_to */
+    u32 loaded, narena;       /* the streams that are decompressed */
+    u32 nt, ncol, nrow; u64 nval;
+    int wide, have_tid;       /* wide: line templates with more than one byte */
+} Part;
+const char *part_streams(Part *p, u32 mask);       /* decompresses these streams, if this is not done */
+const char *part_open(Part *p);                    /* the templates and the columns. d->loc has nt + 1 templates. */
+/* Finds the value in the address columns: sets hits. num: for IPv4 and MAC. */
+const char *part_match(Part *p, u8 ty, const u8 *val, u64 num, int *hit);
+const char *part_select(Part *p);                  /* gets the memory for sel, all bits 0: row0 + row */
+/* Calls put for each value in the address streams. Links have no values, so it is not one call for each line. */
+void part_addresses(Part *p, void (*put)(void *to, u8 ty, u64 hi, u64 lo), void *to);
+int part_hits(Part *p, u32 tmpl);                  /* selects the rows of this template with hits. 0: there are none */
+enum { P_STRINGS = 1, P_NUMBERS = 2 };
+int part_wants(const Part *p, const Column *c, u8 what);   /* is this one of the columns for part_fields? */
+const char *part_fields(Part *p, const u8 *what);  /* decodes the strings or numbers of each template, for all rows */
+const char *part_times(Part *p);                   /* decodes the line times of the templates with selected rows */
+const char *part_values(Part *p);                  /* decodes all values of the selected rows */
+/* Gets the line numbers of n rows, from low to high. *line has a place for each row, but only these are set. */
+const char *part_lines(Part *p, u32 tmpl, const u32 *rows, u32 n, const u32 **line);
+static inline int bit(const void *b, u64 i) { return ((const u64 *)b)[i >> 6] >> (i & 63) & 1; }
+static inline void set_bit(void *b, u64 i) { ((u64 *)b)[i >> 6] |= (u64)1 << (i & 63); }
+static inline u64 next_bit(const void *b, u64 i, u64 end) {   /* the first bit from i, or end */
+    const u64 *w = b;
+    if (i >= end) return end;
+    for (u64 k = i >> 6, m = w[k] >> (i & 63) << (i & 63);; m = w[k]) {
+        if (m) { i = k * 64 + (unsigned)__builtin_ctzll(m); return i < end ? i : end; }
+        if (++k * 64 >= end) return end;
+    }
+}
+
+/* ---- the index: refer to index.c ---- */
+extern const u8 lgi_magic[8];
+enum { IX_EXAMINE = 1, IX_NO_ADDR = 2 };           /* flags of a block. IX_NO_ADDR: its addresses are not in the index */
+enum { IX_TMPL, IX_STR, IX_INLINE, IX_PAGES, IX_SECTIONS };
+typedef struct { u64 hi, lo; u32 type, block; } Addr;      /* IPv4 and MAC: only lo */
+typedef struct {                                   /* the contents of one block. tmpl, str, slen: u32. addr: Addr */
+    u8 flags; Buf tmpl, str, addr, slen, sbytes;
+} Gather;
+typedef struct IndexMaker IndexMaker;
+IndexMaker *index_new(void);
+void index_add(IndexMaker *m, const Gather *a);    /* the next block */
+/* size: that of the .lgm file. heads: the checksum of its block headers. *bytes: the size of the index */
+const char *index_write(IndexMaker *m, FILE *out, const Buf *sizes, u64 size, u64 heads, u32 ntmpl, u32 nstr, u64 *bytes);
+void index_free(IndexMaker *m);
+typedef struct {
+    FILE *f; u64 most, size, heads, end, raw[IX_SECTIONS], z[IX_SECTIONS], sum[IX_SECTIONS], at[IX_SECTIONS];
+    u32 blocks, ntmpl, nstr, ninl, pages; u8 *sec[IX_SECTIONS];
+} Index;
+const char *index_open(Index *x, FILE *f, u64 most);       /* most: the limit for each part in memory */
+const char *index_section(Index *x, int i, Cur *c);
+int index_list(Cur *c, u32 blocks, u8 *mark, u8 bits);     /* adds the bits for each block of a list. mark NULL: goes over it */
+const char *index_find(Index *x, const Addr *a, u8 *mark, u8 bits);
+void index_close(Index *x);                        /* does not close the file */
+
+/* ---- search ---- */
+typedef struct Term Term;
+#define TERM_LEN 250
+#define TERMS 16
+/* An IPv4, IPv6, or MAC address, or a UUID. All other texts are words. Returns NULL if the text is empty, too long, or
+   more than one line. */
+Term *term_new(const char *text);
+void term_free(Term *t);
+typedef struct {
+    u64 in, out, lines, found, blocks, hits;       /* found: lines that agree. hits: blocks with a full line that agrees */
+    u64 skipped;                                   /* blocks that the index rejected */
+    const char *note;                              /* why the search did not use the index, or NULL */
+} FindStats;
+enum { SHOW_LINES, SHOW_COUNT, SHOW_SUMMARY, SHOW_INDEX };   /* the count is in FindStats, and not in out */
+/* Finds the lines that contain all n terms. out NULL: only count them. index: NULL, or the open index file.
+   Returns 0, or -1 with a message in err. */
+int lgm_search(FILE *in, FILE *out, Term *const *t, int n, int show, int threads, u64 mem, FILE *index, FindStats *f, char err[256]);
+/* Makes the index. f->found is its size. share: the addresses of a block can use this part of its size, and its strings
+   also. If they need more, they are not in the index. 0: no limit. */
+#define INDEX_SHARE 8
+int lgm_index(FILE *in, FILE *out, int threads, u64 mem, u32 share, FindStats *f, char err[256]);
 #endif

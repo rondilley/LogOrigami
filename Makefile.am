@@ -8,7 +8,7 @@ dist_doc_DATA = README.md docs/FORMAT.md docs/HOW-IT-WORKS.md
 AM_CFLAGS = -std=gnu11 -pthread $(EXTRA_CFLAGS)
 WARN = -Wall -Wextra -Wshadow -Wstrict-prototypes -Wpointer-arith
 
-logami_SOURCES = src/main.c src/enc.c src/dec.c src/file.c src/lex.c src/lgtime.c src/tset.c src/util.c src/lgm.h src/win.c src/win.h
+logami_SOURCES = src/main.c src/enc.c src/dec.c src/file.c src/index.c src/part.c src/search.c src/lex.c src/lgtime.c src/tset.c src/util.c src/lgm.h src/win.c src/win.h
 logami_CPPFLAGS = $(ZSTD_CPPFLAGS)
 logami_CFLAGS = $(AM_CFLAGS) $(WARN) $(LTO_CFLAGS)
 logami_LDFLAGS = $(HARDEN_LDFLAGS)
@@ -113,7 +113,7 @@ FORMAT1 = tests/format1/related_columns.lgm tests/format1/related_ipv6.lgm tests
   tests/format1/times.lgm tests/format1/sizes.lgm tests/format1/fractions.lgm tests/format1/sequence.lgm tests/format1/uuids.lgm
 EXTRA_DIST = bootstrap m4/version.m4 LICENSE README.md docs/images/LogOrigami_Logo_BW.jpeg docs/images/LogOrigami_Logo_Text.jpeg TODO maint.mk logami.1.in src/logami.rc src/logami.manifest \
   third_party/zstd/LICENSE third_party/zstd/ORIGIN tests/system.sh tests/cli.sh tests/check.sh tests/valgrind.sh tests/gprof.sh \
-  tests/fuzz/roundtrip.c tests/fuzz/decode.c tests/bench/bench.py tests/bench/compare.py tests/bench/compare_setup.sh docs/COMPARISON.md tests/bench/stages.c tests/bench/system_bench.sh tests/bench/bench_tool.c docs/benchmarks/README.md \
+  tests/fuzz/roundtrip.c tests/fuzz/decode.c tests/fuzz/index.c tests/fuzz/seeds.c tests/fuzz/cover_fuzz.c research/checks/random_search.c tests/search/check.sh tests/search/reference.py tests/search/examples.py tests/search/examples.txt tests/bench/bench.py tests/bench/compare.py tests/bench/compare_setup.sh docs/COMPARISON.md tests/bench/stages.c tests/bench/system_bench.sh tests/bench/bench_tool.c docs/benchmarks/README.md \
   tests/format1/cksum $(FORMAT1) \
   tests/corpus/make_corpus.sh tests/corpus/edge_cases.py
 
@@ -135,6 +135,6 @@ benchmark-run: logami$(EXEEXT)
 	CC='$(CC)' sh $(srcdir)/tests/bench/system_bench.sh -l $(abs_builddir)/logami$(EXEEXT) -o $(BENCH_DIR) $(BENCH_ARGS)
 
 # Analysis builds. They use build/SYSTEM in the source tree. See maint.mk.
-check-full valgrind gprof fuzz: check-system
+check-full search-check valgrind gprof fuzz: check-system
 	cd $(srcdir) && $(GMAKE) -f maint.mk $@
-.PHONY: benchmark benchmark-run check-system check-full valgrind gprof fuzz
+.PHONY: benchmark benchmark-run check-system check-full search-check valgrind gprof fuzz

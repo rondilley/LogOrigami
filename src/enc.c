@@ -1560,12 +1560,13 @@ static int commit(Enc *e) {
     u64 raw = 0;
     i64 first = 0;
     /* zstd alone is smaller only for small blocks and for text without a structure. */
-    if (e->structured && (e->zplain == SIZE_MAX || streams_size(e, ~ID_STREAMS, &raw) <= e->zplain + DIR_ENT)) {
+    const int keep = e->rng && e->rng >> 20 & 7;           /* tests: small LOG blocks also */
+    if (e->structured && (keep || e->zplain == SIZE_MAX || streams_size(e, ~ID_STREAMS, &raw) <= e->zplain + DIR_ENT)) {
         resolve(e);
         lines = (u32)e->ntid;
         size_t size = streams_size(e, ~0u, &raw);
         log = raw <= 4 * (u64)e->n + (1u << 20);
-        if (!log || e->n < PLAIN_TEST || size > e->n / 6) log = log && size <= plain_size(e, size) + DIR_ENT;
+        if (!keep && (!log || e->n < PLAIN_TEST || size > e->n / 6)) log = log && size <= plain_size(e, size) + DIR_ENT;
     }
     if (!g->nblock && put_header(g)) return -1;
     if (log && e->have) first = e->first;

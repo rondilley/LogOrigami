@@ -129,7 +129,7 @@ make check
 
 The result is `logami.exe`. MSYS2 and other DLLs are not necessary to run it, so you can copy it to a directory in your `PATH`. It operates in PowerShell, in `cmd.exe`, and in the MSYS2 shells.
 
-- logami replaces wildcards such as `*.log` with the file names.
+- logami replaces wildcards such as `*.log` with the file names. It does not do this for a search term.
 - File names can contain all Unicode characters.
 - In PowerShell before version 7.4, do not send compressed data through `|` or `>`. That shell changes binary data. Use `-o` as an alternative.
 - `make check-full`, `make fuzz`, and `make valgrind` are for UNIX systems only.
@@ -191,7 +191,8 @@ These targets are for a source tree with the test logs in `samples/`. The logs a
 |---|---|
 | `make check` | Command line tests. They make their own data. |
 | `make check-full` | Lossless test of all sample logs, also with sanitizers (with clang) |
-| `make fuzz` | Fuzz tests of the encoder and the decoder (with clang) |
+| `make search-check` | The search and the index with sanitizers (with clang). It operates without `samples/`. |
+| `make fuzz` | Fuzz tests of the encoder, the decoder, and the index (with clang) |
 | `make valgrind` | Memory errors and leaks |
 | `make gprof` | Time for each function |
 | `make benchmark` | Measures logami on this computer and writes a report. It operates without `samples/`. |

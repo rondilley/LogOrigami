@@ -8,7 +8,6 @@
 #include <stdlib.h>
 
 #define FAIL(m) return m
-#define INL ((u64)1 << 63)          /* STR value: offset in S_IBYTES << 32 | length */
 
 void dict_init(Dict *d, u32 max_tmpl, u32 max_dict) {
     memset(d, 0, sizeof *d);
@@ -80,12 +79,6 @@ const char *dict_add(Dict *d, const Cur in[NSTREAM]) {
     }
     return b.p == b.e ? NULL : "bad string data";
 }
-
-typedef struct { u64 *v; u32 cnt, next; const Tmpl *t; u32 col0, row0, digits, seq; } Local;    /* seq: 1 + the value index of the sequence number, or 0 */    /* one template of the block */
-typedef struct {
-    Cur s[NSTREAM]; const u8 *ibase; u32 v6n;
-    const Local *loc; u32 nloc, cur, ncol;   /* the template and the column at this time */
-} Ctx;
 
 const u8 stream_of[F_MAX] = { 0, S_INT, S_INT, S_HEX, S_HEX, S_ADDR, S_ADDR, S_ADDR, S_SREF, S_INT, S_INT, S_INT, S_INT, S_ADDR };
 
@@ -176,7 +169,7 @@ static const char *values(Dec *d, Ctx *x, u8 ty, u8 e, u64 *v, u32 m) {
         if (ty != F_STR) FAIL("bad column encoding");
         for (u32 i = 0; i < m; i++) {
             if (!vint(&x->s[S_ILEN], &n) || !n || n > left(b)) FAIL("bad string length");
-            v[i] = INL | (u64)(b->p - x->ibase) << 32 | n;
+            v[i] = STR_INLINE | (u64)(b->p - x->ibase) << 32 | n;
             b->p += n;
         }
         break;
@@ -265,7 +258,7 @@ static const char *range(const Op *o, const u64 *v, u32 m) {
 }
 
 /* The fractions of the line times, from S_FRAC. The next fields of loc must be 0. */
-static const char *fractions(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u32 *tid, u32 lines) {
+const char *dec_fractions(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u32 *tid, u32 lines) {
     Cur *c = &x->s[S_FRAC];
     size_t n = 0; u32 max = 0;
     for (u64 i = 1; i <= nt; i++) {
@@ -306,7 +299,7 @@ static const char *fractions(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u
 }
 
 /* The sequence numbers, from S_SEQ. S_ENC has one byte for each column, so it shows the columns with this relation. */
-static const char *sequence(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u32 *tid, u32 lines) {
+const char *dec_sequence(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u32 *tid, u32 lines) {
     Cur *c = &x->s[S_SEQ];
     const u8 *q = x->s[S_ENC].p, *end = x->s[S_ENC].e;
     u64 n = 0, z, last = 0;
@@ -342,8 +335,10 @@ static const char *sequence(Ctx *x, const Tset *ts, Local *loc, u64 nt, const u3
 
 static inline i64 floor_day(i64 s) { return likely(s >= 0) ? (i64)((u64)s / 86400) : -(i64)((u64)-s + 86399) / 86400; }
 
-const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl, i64 first, u8 *out, const u8 *cmp) {
-    Ctx x; const char *err;
+/* Decodes all columns. x then has the templates of the block, and the streams of the raw lines. */
+static const char *columns(Dec *d, Ctx *px, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl, i64 first) {
+#define x (*px)
+    const char *err;
     memcpy(x.s, in, sizeof x.s);
     x.ibase = in[S_IBYTES].p; x.v6n = 0;
     u64 nt, v;
@@ -374,7 +369,7 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
     }
     if (!ROOM(val, nval * 8 + 8) || !ROOM(cls, ncol + 1)) BAD(too_much);
     u64 *vp = d->val.p;
-    const i64 base = have ? first : 0;                     /* the first line time of the block */
+    const i64 base = x.base = have ? first : 0;
     if (!TIME_OK(base) || (!have && first)) BAD("bad line time");
     for (u64 i = 1; i <= nt; i++) { loc[i].v = vp; vp += (size_t)loc[i].cnt * loc[i].t->nval; }
     if (have) {
@@ -416,8 +411,8 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
         }
     }
     const int infrac = x.s[S_FRAC].p != x.s[S_FRAC].e;
-    if (infrac && (err = fractions(&x, &d->k.ts, loc, nt, tid, lines))) return err;
-    if (x.s[S_SEQ].p != x.s[S_SEQ].e && (err = sequence(&x, &d->k.ts, loc, nt, tid, lines))) return err;
+    if (infrac && (err = dec_fractions(&x, &d->k.ts, loc, nt, tid, lines))) return err;
+    if (x.s[S_SEQ].p != x.s[S_SEQ].e && (err = dec_sequence(&x, &d->k.ts, loc, nt, tid, lines))) return err;
     if (x.s[S_LINK].p != x.s[S_LINK].e) {
         if (!ROOM(row, (size_t)lines * 4)) BAD(too_much);
         u32 *row = d->row.p;
@@ -454,82 +449,97 @@ const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl
             }
         }
     }
-    {
-        u8 *o = out, *lim = out + raw;
-        const u8 *def = d->k.ts.def.p;
-        const Op *ops = d->k.ts.ops;
-        const u8 *v6 = d->v6.p;
-        for (u32 i = 0; i < lines; i++) {
-            Local *l = loc + tid[i];
-            if (!tid[i]) {
-                if (!vint(&x.s[S_RLEN], &v) || v > left(&x.s[S_RBYTES]) || v > (u64)(lim - o)) BAD("bad raw line");
-                if (v) memcpy(o, x.s[S_RBYTES].p, v);
-                x.s[S_RBYTES].p += v; o += v;
-            } else {
-                const Tmpl *t = l->t; u32 m = l->cnt;
-                const u64 *vl = l->v + l->next++;
-                const i64 lt = t->lt >= 0 ? (i64)vl[(size_t)m * (u32)t->lt] : base;
-                int c = 0; u64 num = 0;                    /* the last DEC value */
-                for (const Op *p = ops + t->op, *pe = p + t->nop; p < pe; p++) {
-                    if (p->type == F_LIT) {
-                        const u8 *s = def + p->off;
-                        if (p->len <= 16 && likely(p->off + 16 <= d->k.ts.def.n)) memcpy(o, s, 16); else memcpy(o, s, p->len);
-                        o += p->len;
-                        continue;
-                    }
-                    if (p->type == F_SIZE) { o = size_render(o, num, p->a); continue; }
-                    v = *vl; vl += m;
-                    switch (p->type) {
-                    case F_DEC: num = v; o = dec_render(o, v); break;
-                    case F_DECW: o = decw_render(o, v, p->a); break;
-                    case F_HEXL: o = hex_render(o, v, p->a, 0); break;
-                    case F_HEXU: o = hex_render(o, v, p->a, 1); break;
-                    case F_IPV4: o = ipv4_render(o, (u32)v); break;
-                    case F_UUID: o = uuid_render(o, v6 + v * 16, p->a); break;
-                    case F_IPV6: o = ipv6_render(o, v6 + v * 16); break;
-                    case F_MAC: o = mac_render(o, v, p->a, p->b); break;
-                    case F_STR: {
-                        const u8 *s; size_t n;
-                        if (v & INL) { s = x.ibase + (v >> 32 & 0x7fffffff); n = (u32)v; }
-                        else { s = d->k.sbytes.p + d->k.soff[v]; n = d->k.soff[v + 1] - d->k.soff[v]; }
-                        if (o > lim || n > (size_t)(lim - o)) BAD("the block has too much text");
-                        memcpy(o, s, n); o += n;
-                        break;
-                    }
-                    case F_TIME: {
-                        TimeFmt f = { p->a, p->b, p->c, p->d, (int)p->len };
-                        i64 s = c == t->lt ? lt : (i64)((u64)lt + (u64)unzigzag(v));
-                        u32 fr = 0;
-                        if (!TIME_OK(s) || (p->a == T_EPOCH && !EPOCH_OK(s))) BAD("bad time");
-                        if (p->b) { fr = (u32)*vl; vl += m; c++; }
-                        o = time_render(o, &f, s, fr, &d->day);
-                        break;
-                    }
-                    case F_DATE: {
-                        i64 s = (i64)((u64)floor_day(lt) + (u64)unzigzag(v));
-                        if (s < DAY_MIN || s > DAY_MAX) BAD("bad date");
-                        o = date_render(o, s, &d->day);
-                        break;
-                    }
-                    default: {
-                        i64 s = (i64)((u64)(lt - floor_day(lt) * 86400) + (u64)unzigzag(v));
-                        if (s < 0 || s >= 86400) BAD("bad time");
-                        o = clock_render(o, (u32)s);
-                    }
-                    }
-                    c++;
-                }
-            }
-            if (o > lim) BAD("the block has too much text");
-            if (i + 1 < lines || !no_nl) *o++ = '\n';
-            if (cmp && (o - out >= 32768 || i + 1 == lines)) {   /* the text stays in the CPU cache */
-                size_t n = (size_t)(o - out);
-                if (o > lim || memcmp(out, cmp, n)) BAD("the text is not the same");
-                cmp += n; lim -= n; o = out;
-            }
+    return NULL;
+#undef x
+}
+
+/* Writes the text of one line, without its '\n'. Returns the end, or NULL with the reason for the error. */
+static inline __attribute__((always_inline)) u8 *line_text(Dec *d, const Ctx *px, const Local *l, u32 row, u8 *o, const u8 *lim, const char **why) {
+#define x (*px)
+    const u8 *def = d->k.ts.def.p;
+    const Op *ops = d->k.ts.ops;
+    const u8 *v6 = d->v6.p;
+    const i64 base = x.base;
+    const Tmpl *t = l->t; const u32 m = l->cnt;
+    const u64 *vl = l->v + row; u64 v;
+    const i64 lt = t->lt >= 0 ? (i64)vl[(size_t)m * (u32)t->lt] : base;
+    int c = 0; u64 num = 0;                    /* the last DEC value */
+    for (const Op *p = ops + t->op, *pe = p + t->nop; p < pe; p++) {
+        if (p->type == F_LIT) {
+            const u8 *s = def + p->off;
+            if (p->len <= 16 && likely(p->off + 16 <= d->k.ts.def.n)) memcpy(o, s, 16); else memcpy(o, s, p->len);
+            o += p->len;
+            continue;
         }
-        if (o != lim) BAD("the block has the wrong length");
+        if (p->type == F_SIZE) { o = size_render(o, num, p->a); continue; }
+        v = *vl; vl += m;
+        switch (p->type) {
+        case F_DEC: num = v; o = dec_render(o, v); break;
+        case F_DECW: o = decw_render(o, v, p->a); break;
+        case F_HEXL: o = hex_render(o, v, p->a, 0); break;
+        case F_HEXU: o = hex_render(o, v, p->a, 1); break;
+        case F_IPV4: o = ipv4_render(o, (u32)v); break;
+        case F_UUID: o = uuid_render(o, v6 + v * 16, p->a); break;
+        case F_IPV6: o = ipv6_render(o, v6 + v * 16); break;
+        case F_MAC: o = mac_render(o, v, p->a, p->b); break;
+        case F_STR: {
+            const u8 *s; size_t n;
+            if (v & STR_INLINE) { s = x.ibase + (v >> 32 & 0x7fffffff); n = (u32)v; }
+            else { s = d->k.sbytes.p + d->k.soff[v]; n = d->k.soff[v + 1] - d->k.soff[v]; }
+            if (o > lim || n > (size_t)(lim - o)) { *why = "the block has too much text"; return NULL; }
+            memcpy(o, s, n); o += n;
+            break;
+        }
+        case F_TIME: {
+            TimeFmt f = { p->a, p->b, p->c, p->d, (int)p->len };
+            i64 s = c == t->lt ? lt : (i64)((u64)lt + (u64)unzigzag(v));
+            u32 fr = 0;
+            if (!TIME_OK(s) || (p->a == T_EPOCH && !EPOCH_OK(s))) { *why = "bad time"; return NULL; }
+            if (p->b) { fr = (u32)*vl; vl += m; c++; }
+            o = time_render(o, &f, s, fr, &d->day);
+            break;
+        }
+        case F_DATE: {
+            i64 s = (i64)((u64)floor_day(lt) + (u64)unzigzag(v));
+            if (s < DAY_MIN || s > DAY_MAX) { *why = "bad date"; return NULL; }
+            o = date_render(o, s, &d->day);
+            break;
+        }
+        default: {
+            i64 s = (i64)((u64)(lt - floor_day(lt) * 86400) + (u64)unzigzag(v));
+            if (s < 0 || s >= 86400) { *why = "bad time"; return NULL; }
+            o = clock_render(o, (u32)s);
+        }
+        }
+        c++;
     }
+    return o;
+#undef x
+}
+u8 *dec_line(Dec *d, const Ctx *x, const Local *l, u32 row, u8 *o, const u8 *lim, const char **why) { return line_text(d, x, l, row, o, lim, why); }
+
+const char *dec_log(Dec *d, const Cur in[NSTREAM], u32 lines, u32 raw, int no_nl, i64 first, u8 *out, const u8 *cmp) {
+    Ctx x; u64 v;
+    const char *why = columns(d, &x, in, lines, raw, no_nl, first);
+    if (why) return why;
+    u8 *o = out, *lim = out + raw;
+    Local *loc = d->loc.p; const u32 *tid = d->tid.p;
+    for (u32 i = 0; i < lines; i++) {
+        Local *l = loc + tid[i];
+        if (!tid[i]) {
+            if (!vint(&x.s[S_RLEN], &v) || v > left(&x.s[S_RBYTES]) || v > (u64)(lim - o)) BAD("bad raw line");
+            if (v) memcpy(o, x.s[S_RBYTES].p, v);
+            x.s[S_RBYTES].p += v; o += v;
+        } else if (!(o = line_text(d, &x, l, l->next++, o, lim, &why))) return why;
+        if (o > lim) BAD("the block has too much text");
+        if (i + 1 < lines || !no_nl) *o++ = '\n';
+        if (cmp && (o - out >= 32768 || i + 1 == lines)) {   /* the text stays in the CPU cache */
+            size_t n = (size_t)(o - out);
+            if (o > lim || memcmp(out, cmp, n)) BAD("the text is not the same");
+            cmp += n; lim -= n; o = out;
+        }
+    }
+    if (o != lim) BAD("the block has the wrong length");
     for (int i = S_TTAB; i < NSTREAM; i++) if (x.s[i].p != x.s[i].e) BAD("a stream has too many bytes");
     return NULL;
 #undef BAD

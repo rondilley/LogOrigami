@@ -13,8 +13,31 @@
 #include <psapi.h>
 #include "win.h"
 
-/* cmd.exe and PowerShell do not replace *.log with the file names. The start code of MinGW-w64 does it if this is not 0. */
-int _dowildcard = -1;
+/* cmd.exe and PowerShell do not replace *.log with the file names. The start code of MinGW-w64 can do it, but it also
+   changes a search term with '*' or '?'. Thus it is off, and main does it for the file names only. */
+int _dowildcard = 0;
+static int by_name(const void *a, const void *b) { return _stricmp(*(char *const *)a, *(char *const *)b); }
+char **win_names(char **arg, int *count) {
+    char **out = NULL; int n = 0, cap = 0;
+    for (int i = 0; i < *count; i++) {
+        WIN32_FIND_DATAA f; const char *s = arg[i], *name = s; HANDLE h = INVALID_HANDLE_VALUE; const int first = n;
+        for (const char *p = s; *p; p++) if (*p == '/' || *p == '\\' || *p == ':') name = p + 1;
+        if (strpbrk(name, "*?")) h = FindFirstFileA(s, &f);
+        do {
+            const int found = h != INVALID_HANDLE_VALUE;
+            if (found && (!strcmp(f.cFileName, ".") || !strcmp(f.cFileName, ".."))) continue;
+            if (n == cap) { cap = cap ? 2 * cap : 64; out = realloc(out, (size_t)cap * sizeof *out); if (!out) return NULL; }
+            const size_t dir = (size_t)(name - s), len = found ? strlen(f.cFileName) : strlen(name);
+            char *o = malloc(dir + len + 1);
+            if (!o) return NULL;
+            memcpy(o, s, dir); memcpy(o + dir, found ? f.cFileName : name, len); o[dir + len] = 0;
+            out[n++] = o;
+        } while (h != INVALID_HANDLE_VALUE && FindNextFileA(h, &f));
+        if (h != INVALID_HANDLE_VALUE) { FindClose(h); if (n > first) qsort(out + first, (size_t)(n - first), sizeof *out, by_name); }
+    }
+    *count = n;
+    return out;
+}
 
 int getentropy(void *p, size_t n) {
     unsigned v;
@@ -59,6 +82,24 @@ int win_is_link(const char *name) {
     CloseHandle(h);
     return link;
 }
+
+void *win_reader(int fd) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    if (h == INVALID_HANDLE_VALUE || GetFileType(h) != FILE_TYPE_DISK) return NULL;
+    h = ReOpenFile(h, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
+    return h == INVALID_HANDLE_VALUE ? NULL : h;
+}
+long long win_read_at(void *file, void *p, size_t n, unsigned long long at) {
+    size_t r = 0;
+    while (r < n) {
+        OVERLAPPED o = { .Offset = (DWORD)(at + r), .OffsetHigh = (DWORD)((at + r) >> 32) }; DWORD k = 0;
+        if (!ReadFile((HANDLE)file, (char *)p + r, n - r > 1u << 30 ? 1u << 30 : (DWORD)(n - r), &k, &o) && GetLastError() != ERROR_HANDLE_EOF) return -1;
+        if (!k) break;
+        r += k;
+    }
+    return (long long)r;
+}
+void win_reader_end(void *file) { CloseHandle((HANDLE)file); }
 #else
 typedef int win_empty;                          /* ISO C does not permit an empty file */
 #endif

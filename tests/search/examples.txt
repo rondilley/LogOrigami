@@ -1,0 +1,136 @@
+# want	term	line. Refer to reference.py for the rule.
+yes	10.1.2.3	10.1.2.3
+yes	10.1.2.3	from 10.1.2.3 port 22
+yes	10.1.2.3	src=/10.1.2.3:50010, dest=/10.9.9.9:80
+yes	10.1.2.3	The address is 10.1.2.3.
+yes	10.1.2.3	host.10.1.2.3-x
+yes	10.1.2.3	10.1.2.3_7
+yes	10.1.2.3	IP 10.1.2.3.443 > 10.9.9.9.5353: UDP
+yes	10.1.2.3	"“10.1.2.3”"
+yes	10.1.2.3	010.001.002.003
+yes	010.001.002.003	a 10.1.2.3
+yes	10.1.2.3	"GET http://10.1.2.3/x?y=1 HTTP/1.1"
+yes	10.1.2.3	::ffff:10.1.2.3
+yes	10.1.2.3	1. 10.1.2.3
+no	10.1.2.3	10.1.2.30
+no	10.1.2.3	110.1.2.3
+no	10.1.2.3	10.1.2.3a
+no	10.1.2.3	ip10.1.2.3
+no	10.1.2.3	1.10.1.2.3
+no	10.1.2.3	5.5.10.1.2.3
+no	10.1.2.3	10.1.2
+no	10.1.2.3	10.1.2.0003
+no	10.1.2.3	10.1..2.3
+no	10.1.2.3	10-1-2-3
+yes	0.0.0.0	listen 0.0.0.0:80
+yes	0.0.0.0	listen 000.0.00.0
+no	0.0.0.0	10.0.0.0
+no	0.0.0.0	0.0.0
+yes	255.255.255.255	mask 255.255.255.255
+no	255.255.255.255	mask 255.255.255.256
+yes	2001:db8::1	from 2001:db8::1 port 22
+yes	2001:db8::1	2001:DB8::1
+yes	2001:db8::1	2001:0db8:0000:0000:0000:0000:0000:0001
+yes	2001:db8::1	2001:db8:0:0::1
+yes	2001:db8::1	2001:db8:0:0:0:0::1
+yes	2001:db8::1	[2001:db8::1]:443
+yes	2001:db8::1	2001:db8::1/128
+yes	2001:db8::1	2001:db8::1%eth0
+yes	2001:db8::1	2001:db8::1: connection closed
+yes	2001:db8::1	peer:2001:db8::1
+yes	2001:db8::1	a=:2001:db8::1
+yes	2001:db8::1	2001:db8::1.443 > x
+yes	2001:0DB8:0::0001	x 2001:db8::1 y
+yes	2001:db8::1	2001:db8::0.0.0.1
+no	2001:db8::1	2001:db8::10
+no	2001:db8::1	2001:db8::1:2
+no	2001:db8::1	2001:db8::1::
+no	2001:db8::1	1:2001:db8::1
+no	2001:db8::1	12001:db8::1
+no	2001:db8::1	2001:db8:1
+no	2001:db8::1	2001:db8:0:0:0:0:0:0:1
+no	2001:db8::1	2001:db8:0:0:0:0:0::1
+no	2001:db8::1	2001:db8:::1
+no	2001:db8::1	2001:00db8::1
+yes	::1	bind ::1
+yes	::1	[::1]:80
+yes	::1	0:0:0:0:0:0:0:1
+yes	::1	:::1
+no	::1	2001:db8::1
+no	::1	std::1
+no	::1	12:34:01
+no	::1	::1:1
+no	::1	::::1
+yes	::	listen on [::]:80
+yes	::	:: 
+yes	::	0:0:0:0:0:0:0:0
+yes	::	0::0
+no	::	std::string
+no	::	fe80::
+yes	fe80::	fe80::/10
+yes	fe80::	fe80::0
+yes	::ffff:10.1.2.3	::ffff:10.1.2.3:443
+yes	::ffff:10.1.2.3	::ffff:a01:203
+yes	::ffff:a01:203	::FFFF:10.1.2.3
+no	::ffff:10.1.2.3	10.1.2.3
+yes	1:2:3:4:5:6:7:8	1:2:3:4:5:6:7:8
+yes	1:2:3:4:5:6:7:8	1:2:3:4:5:6:0.7.0.8
+no	1:2:3:4:5:6:7:8	1:2:3:4:5:6:7:8:9
+no	1:2:3:4:5:6:7:8	0:1:2:3:4:5:6:7:8
+yes	00:1a:2b:3c:4d:5e	mac 00:1a:2b:3c:4d:5e up
+yes	00:1a:2b:3c:4d:5e	mac 00:1A:2b:3C:4d:5E
+yes	00:1a:2b:3c:4d:5e	00-1A-2B-3C-4D-5E
+yes	00:1a:2b:3c:4d:5e	001a.2b3c.4d5e
+yes	001A.2B3C.4D5E	00:1a:2b:3c:4d:5e
+yes	00:1a:2b:3c:4d:5e	MAC=ff:ff:ff:ff:ff:ff:00:1a:2b:3c:4d:5e:08:00 SRC=1.2.3.4
+no	00:1a:2b:3c:4d:5e	00:1a:2b:3c:4d:5
+no	00:1a:2b:3c:4d:5e	00:1a:2b:3c:4d:5e7
+no	00:1a:2b:3c:4d:5e	00:1a:2b:3c-4d-5e
+no	00:1a:2b:3c:4d:5e	0:1a:2b:3c:4d:5e
+no	00:1a:2b:3c:4d:5e	x00:1a:2b:3c:4d:5e
+yes	123e4567-e89b-12d3-a456-426614174000	id={123E4567-E89B-12D3-A456-426614174000}
+yes	123E4567-e89b-12d3-a456-426614174000	123e4567-e89b-12d3-a456-426614174000.log
+no	123e4567-e89b-12d3-a456-426614174000	123e4567-e89b-12d3-a456-4266141740001
+no	123e4567-e89b-12d3-a456-426614174000	x123e4567-e89b-12d3-a456-426614174000
+no	123e4567-e89b-12d3-a456-426614174000	123e4567e89b12d3a456426614174000
+# words, texts, and numbers
+yes	root	user root from
+yes	root	root
+yes	root	user=root;
+yes	root	my_root_x
+no	root	user roots
+no	root	chroot x
+no	root	Root ROOT
+yes	22	port 22
+yes	22	10.22.1.1
+yes	22	at 10:22:01
+yes	22	-22
+no	22	port 220
+no	22	port 022
+no	22	ssh22
+yes	022	port 022
+yes	10.1.2	10.1.2.3
+yes	10.1.2.300	x 10.1.2.300
+no	10.1.2.300	x 10.1.2.3000
+yes	Failed password for	sshd[12]: Failed password for root
+no	Failed password for	sshd[12]: Failed password forx
+no	Failed password for	sshd[12]: Failed  password for
+yes	password 	password 1
+yes	[12]	sshd[12]: a
+yes	: Fa	sshd[12]: Fa
+yes	/etc/	cat /etc/passwd
+yes	/etc	cat x/etc
+no	/etc/	cat /etc
+yes	deadbeef	id 0:deadbeef
+no	deadbeef	id 0xdeadbeef
+yes	0xdeadbeef	id 0xdeadbeef
+yes	blk_-1608999687919862906	block blk_-1608999687919862906 src
+no	blk_-1608999687919862906	block blk_-16089996879198629060 src
+yes	18446744073709551616	n 18446744073709551616
+yes	aa	aaa aa
+no	aa	aaa
+yes	aba-aba-x	aba-aba-aba-x
+yes	café	un café noir
+yes	“a”	x “a”b
+yes	é	café
+yes	foobar	cat foobar_hello

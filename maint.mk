@@ -1,6 +1,7 @@
 # Builds for development: sanitizers, fuzz programs, valgrind, gprof. To install, use ./configure and make.
-# usage: make -f maint.mk [all | check-full | valgrind | gprof | fuzz | clean]
+# usage: make -f maint.mk [all | check-full | search-check | valgrind | gprof | fuzz | clean]
 CC ?= cc
+CLANG ?= clang
 CFLAGS ?= -O3 -g
 LTO ?= -flto=auto
 WARN = -Wall -Wextra -Wshadow -Wstrict-prototypes -Wpointer-arith
@@ -16,7 +17,7 @@ else
 STD += $(shell pkg-config --cflags libzstd 2>/dev/null)
 ZLIB := $(shell pkg-config --libs libzstd 2>/dev/null || echo -lzstd)
 endif
-SRC = util lgtime tset lex enc dec file win
+SRC = util lgtime tset lex enc dec file index part search win
 # Windows with MinGW-w64: one program file without DLLs, and the manifest
 ifneq (,$(findstring mingw,$(shell $(CC) -dumpmachine 2>/dev/null)))
 WINDRES ?= windres
@@ -27,6 +28,7 @@ endif
 ZSRC = $(wildcard $(Z)/common/*.c $(Z)/compress/*.c $(Z)/decompress/*.c) $(wildcard $(Z)/decompress/*.S)
 ZOBJ = $(patsubst $(Z)/%,$(B)/zstd/%.o,$(ZSRC))
 OBJ = $(SRC:%=$(B)/%.o)
+TSAN = -O2 -g -fsanitize=thread
 SAN = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 
 all: $(B)/logami$(EXE)
@@ -45,11 +47,11 @@ $(B)/logami-res.o: src/logami.rc src/logami.manifest
 
 # Sanitizer build and fuzz programs
 $(B)/logami-san: $(SRC:%=src/%.c) src/main.c src/lgm.h $(ZOBJ)
-	clang $(STD) $(WARN) $(SAN) -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ) $(ZLIB)
+	$(CLANG) $(STD) $(WARN) $(SAN) -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ) $(ZLIB)
 $(B)/logami-tsan: $(SRC:%=src/%.c) src/main.c src/lgm.h $(ZOBJ)
-	clang $(STD) $(WARN) -O2 -g -fsanitize=thread -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ) $(ZLIB)
+	$(CLANG) $(STD) $(WARN) $(TSAN) -o $@ $(SRC:%=src/%.c) src/main.c $(ZOBJ) $(ZLIB)
 $(B)/fuzz-%: tests/fuzz/%.c $(SRC:%=src/%.c) src/lgm.h $(ZOBJ)
-	clang $(STD) $(WARN) $(SAN) -fsanitize=fuzzer -o $@ $< $(SRC:%=src/%.c) $(ZOBJ) $(ZLIB)
+	$(CLANG) $(STD) $(WARN) $(SAN) -fsanitize=fuzzer -o $@ $< $(SRC:%=src/%.c) $(ZOBJ) $(ZLIB)
 
 # Analysis. make valgrind: memory errors and leaks. make gprof: time and calls for each function.
 VALGRIND ?= valgrind
@@ -64,14 +66,35 @@ gprof: $(B)/logami-prof
 check-full: $(B)/logami$(EXE) $(B)/logami-san $(B)/logami-tsan
 	sh tests/check.sh
 FUZZ_TIME ?= 60
-fuzz: $(B)/fuzz-roundtrip $(B)/fuzz-decode
-	mkdir -p $(B)/corpus-roundtrip $(B)/corpus-decode
-	$(B)/fuzz-roundtrip -max_total_time=$(FUZZ_TIME) -max_len=6000 -artifact_prefix=$(B)/crash-roundtrip- $(B)/corpus-roundtrip
-	$(B)/fuzz-decode -max_total_time=$(FUZZ_TIME) -max_len=8000 -artifact_prefix=$(B)/crash-decode- $(B)/corpus-decode
+fuzz: $(B)/fuzz-roundtrip $(B)/fuzz-decode $(B)/fuzz-index $(B)/seeds
+	mkdir -p $(B)/corpus-roundtrip $(B)/corpus-decode $(B)/corpus-index $(B)/start
+	$(B)/seeds $(B)/start > /dev/null
+	$(B)/fuzz-roundtrip -max_total_time=$(FUZZ_TIME) -max_len=6000 -artifact_prefix=$(B)/crash-roundtrip- $(B)/corpus-roundtrip $(B)/start
+	$(B)/fuzz-decode -max_total_time=$(FUZZ_TIME) -max_len=9000 -artifact_prefix=$(B)/crash-decode- $(B)/corpus-decode $(B)/start
+	$(B)/fuzz-index -max_total_time=$(FUZZ_TIME) -max_len=250 -artifact_prefix=$(B)/crash-index- $(B)/corpus-index
+$(B)/seeds: tests/fuzz/seeds.c $(OBJ) $(ZOBJ)
+	$(CC) $(STD) $(WARN) $(CFLAGS) $(LTO) $(LDFLAGS) -o $@ $^ $(ZLIB)
+
+# The search and the index with sanitizers: random logs, a hostile index, damaged files, and data races.
+# It must have a clang, but not libFuzzer. It uses only synthetic data, and it does not delete files.
+PYTHON ?= python3
+CHECK_TIME ?= 60
+CHECK_SRC = research/checks/random_search.c tests/fuzz/decode.c $(patsubst %,src/%.c,$(filter-out search,$(SRC)))
+$(B)/search-san: $(CHECK_SRC) src/search.c src/lgm.h $(ZOBJ)
+	$(CLANG) $(STD) $(SAN) -o $@ $(CHECK_SRC) $(ZOBJ) $(ZLIB)
+$(B)/search-tsan: $(CHECK_SRC) src/search.c src/lgm.h $(ZOBJ)
+	$(CLANG) $(STD) $(TSAN) -o $@ $(CHECK_SRC) $(ZOBJ) $(ZLIB)
+$(B)/cover_fuzz.o: tests/fuzz/cover_fuzz.c maint.mk
+	$(CLANG) $(STD) $(WARN) -O2 $(COVER_FLAGS) -c -o $@ $<
+$(B)/cover-%: tests/fuzz/%.c $(B)/cover_fuzz.o $(SRC:%=src/%.c) src/lgm.h $(ZOBJ)
+	$(CLANG) $(STD) $(WARN) $(SAN) -fsanitize-coverage=trace-pc -o $@ $< $(B)/cover_fuzz.o $(SRC:%=src/%.c) $(ZOBJ) $(ZLIB)
+COVER_FLAGS ?= -DSANITIZER
+search-check: $(B)/logami$(EXE) $(B)/search-san $(B)/search-tsan $(B)/cover-index $(B)/cover-decode $(B)/seeds
+	PYTHON="$(PYTHON)" CHECK_TIME=$(CHECK_TIME) sh tests/search/check.sh
 
 clean:
 	rm -rf $(B)/logami$(EXE) $(B)/logami-san $(B)/logami-tsan $(B)/logami-prof $(B)/fuzz-* $(B)/zstd $(B)/*.o
-.PHONY: all check-full clean valgrind gprof fuzz
+.PHONY: all check-full search-check clean valgrind gprof fuzz
 
 $(B)/stages: tests/bench/stages.c $(SRC:%=src/%.c) src/lgm.h $(ZOBJ)
 	$(CC) $(STD) $(CFLAGS) -o $@ $< $(filter-out src/enc.c,$(SRC:%=src/%.c)) $(ZOBJ) $(ZLIB)

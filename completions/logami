@@ -4,15 +4,16 @@ _logami() {
     COMPREPLY=()
     case $prev in
         -M|--memory) COMPREPLY=(0 1024 2048 4096); return ;;
+        --search) return ;;
         -T|--threads) COMPREPLY=(0 1 2 4 8 16); return ;;
         -o|--output) compopt -o filenames; mapfile -t COMPREPLY < <(compgen -f -- "$cur"); return ;;
     esac
     if [[ $cur == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W '--decompress --test --recover --stdout --output --force --keep --fast --best --threads --memory --verbose --verify --help --version' -- "$cur")
+        mapfile -t COMPREPLY < <(compgen -W '--decompress --test --recover --search --count --summary --index --no-index --stdout --output --force --keep --fast --best --threads --memory --verbose --verify --help --version' -- "$cur")
         return
     fi
     for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
-        [[ $w == --decompress || $w == --recover || $w == --test || $w =~ ^-[a-zA-Z0-9]*[dt] ]] && dec=1
+        [[ $w == --decompress || $w == --recover || $w == --search || $w == --index || $w == --test || $w =~ ^-[a-zA-Z0-9]*[dt] ]] && dec=1
     done
     compopt -o filenames
     if [[ $dec ]]; then mapfile -t COMPREPLY < <(compgen -f -X '!*.lgm' -- "$cur"; compgen -d -- "$cur")

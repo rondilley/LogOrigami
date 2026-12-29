@@ -1,8 +1,44 @@
 # Handoff: state of logami
 
-**Date:** 2026-12-26. **Status:** version 0.1.0 is complete, with file format version 1. The owner closed it on this date.
+**Date:** 2026-12-29. **Status:** version 0.1.0 is complete, with file format version 1. The owner closed it on 2026-12-26. The search and the index are new after this version.
 
 The comparison with other template compressors started on Windows and was completed on tars. The result is in `docs/COMPARISON.md`.
+
+## State on 2026-12-29: start here
+
+The search and the index are complete on Windows. The owner does the Linux work next. Known templates are on hold, and there is no code for them.
+
+**New files, not in git at this time:** `src/search.c`, `src/part.c`, `src/index.c`, `tests/search/`, `tests/fuzz/cover_fuzz.c`, `tests/fuzz/index.c`, `tests/fuzz/seeds.c`, `docs/INDEX-PLAN.md`, `docs/TEMPLATES-PLAN.md`, `docs/PLAN.md`, `research/`, and `tasks/`. A copy of the project must include them. Without the source files, the build fails.
+
+Start these commands on Linux, in this sequence:
+
+```
+make -s -f maint.mk -j8 all
+LOGAMI=$PWD/build/$(sh tests/system.sh)/logami sh tests/cli.sh
+make -f maint.mk search-check
+make -f maint.mk check-full
+make -f maint.mk fuzz
+make -f maint.mk valgrind
+```
+
+`tests/cli.sh` must show 183 of 183. `search-check` shows `ok` or `FAILED` for each of its seven tests.
+
+**These parts did not run on Linux.** Examine them first if there is an error:
+
+- The search reads the file with `pread()` on Linux, and with a different function on Windows. GCC on Windows compiled the Linux code without warnings, but the code did not run.
+- `read_heads()` in `src/search.c` is new. It reads all block headers with a maximum of 32 threads. Its tests on Windows do not find data races, so the thread sanitizer is important here.
+- `search-check` ran on Windows with GCC in place of clang, and before the change to `read_heads()`.
+- The new parts of `tests/check.sh` and `tests/valgrind.sh`, and the libFuzzer targets, did not run on a computer.
+
+**Compare the output with Windows.** The files must have the same bytes if the zstd version is the same (1.5.7). Use `logami FILE`, then `logami --index FILE.lgm`, then `cksum`:
+
+| Log in `samples/public/` | `.lgm`: checksum/bytes | `.lgm.lgi`: checksum/bytes |
+|---|---|---|
+| `openssh.log` | 2219105140/310488 | 206011517/2287 |
+| `linux.log` | 485885949/65164 | 1223228834/194 |
+| `apache.log` | 3716345680/76580 | 2428097379/194 |
+
+The format of the index changed on 2026-12-29. If you have an index from an earlier build, make it again with `--index`.
 
 ## Read these first
 
@@ -39,6 +75,9 @@ Five external AIs and seven analysis tools examined the source. The report is `.
 | `src/enc.c` | Encoder: columns, relations, references to other lines, dictionaries |
 | `src/dec.c` | Decoder of one block |
 | `src/file.c` | File input and output, threads, and `--recover` |
+| `src/search.c` | `--search`: a search for an address, a word, or a number without decompression of the full file |
+| `src/index.c` | The index file `FILE.lgm.lgi` |
+| `src/part.c` | Decodes only the necessary values of a block, for the search |
 | `src/main.c` | Command line |
 | `src/util.c`, `src/lgm.h` | Shared functions and definitions |
 | `src/win.c`, `src/win.h` | System functions for Windows |
@@ -55,7 +94,8 @@ Two rules apply to each change of the encoder:
 |---|---|
 | `make -s -f maint.mk -j16 all` | Development build, `build/SYSTEM/logami`. `sh tests/system.sh` shows SYSTEM, for example `linux-x86_64`. |
 | `make -f maint.mk check-full` | Lossless test of the sample logs and the test corpus, also with sanitizers |
-| `tests/cli.sh` | 133 command line tests |
+| `tests/cli.sh` | 183 command line tests |
+| `make -f maint.mk search-check` | The search and the index with sanitizers, with synthetic data. clang and Python 3 must be on the system, but not libFuzzer. |
 | `make -f maint.mk fuzz` | Fuzz tests |
 | `make -f maint.mk valgrind` | Memory errors and leaks. valgrind must be on the system. |
 | `python3 tests/bench/bench.py --logami build/linux-x86_64/logami --levels 1,3,9 --gate` | Benchmark |
@@ -101,7 +141,12 @@ Possible work, only if the owner agrees:
 
 - A better ratio for HPC. `docs/COMPARISON.md` has the known cause.
 - A build with a profile: 1% to 12% faster.
-- An index of compressed files, and a search function that uses it, as in `logpi`. The owner selected this as the next feature. `TODO` has the details.
+- A search function for compressed files, and an index for it. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows only: start `make -f maint.mk search-check` on Linux, macOS, and FreeBSD.
+
+  The parts are: the reference program (`tests/search/`), the search with threads (`src/search.c`), the index file (`src/index.c`), and the decode of only the necessary values (`src/part.c`).
+
+  Step 3 is at its gate of 1.5 ms only for HDFS blocks with a small number of result lines.
+- Known templates: on hold. The owner is not sure that they help. The measurements in `docs/TEMPLATES-PLAN.md` show no important gain for the ratio or the speed. Do not start this work without a request from the owner.
 - Read only the blocks of a time range.
 - Less work for a log with a full dictionary. At this time, the encoder can parse such a block up to four times, one block after the other.
 

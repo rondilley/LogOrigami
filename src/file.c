@@ -13,7 +13,7 @@
 #include <zstd.h>
 #include <zstd_errors.h>
 
-static const u8 magic[8] = { 0x89, 'L', 'G', 'M', '\r', '\n', 0x1a, '\n' };
+const u8 lgm_magic[8] = { 0x89, 'L', 'G', 'M', '\r', '\n', 0x1a, '\n' };
 
 /* The memory limit has these parts:
    - 1/8 for the dictionary. Its tables can use 3 times its size, and there is one buffer for its new entries.
@@ -24,8 +24,8 @@ static const u8 magic[8] = { 0x89, 'L', 'G', 'M', '\r', '\n', 0x1a, '\n' };
    that the next blocks fit. */
 static const char too_much[] = "a block needs too much memory. Refer to --memory";
 static const char big_dict[] = "the dictionary needs too much memory. Refer to --memory";
-static u32 dict_part(u64 mem) { return mem && mem / 32 < DICT_LIMIT ? (u32)(mem / 32) : DICT_LIMIT; }
-static u64 block_part(u64 mem) { return mem ? mem / 16 * 7 : UINT64_MAX; }
+u32 dict_part(u64 mem) { return mem && mem / 32 < DICT_LIMIT ? (u32)(mem / 32) : DICT_LIMIT; }
+u64 block_part(u64 mem) { return mem ? mem / 16 * 7 : UINT64_MAX; }
 
 typedef struct {
     pthread_mutex_t rd;                     /* for these: */
@@ -43,23 +43,10 @@ typedef struct {
     FILE *out; const char *why;
 } File;
 
-typedef struct {
-    File *g;
-    ZSTD_DCtx *z;
-    Mem pay, arena, text;                   /* dec.q is the limit for these also */
-    Dec dec;
-    int stop;                               /* there is not sufficient memory for this thread */
-    Cur s[NSTREAM];
-    u32 seq, raw, lines, ns, len, num, t0, s0; u8 type, no_nl; i64 first; u64 sum, paysum, limit;
-} Job;
-
-#define DICT_STREAMS (1u << S_TDEF | 1u << S_SLEN | 1u << S_SBYTES)
-
 /* Frees the memory for the text. The payload stays. */
 static void drop(Job *j) { dec_drop(&j->dec); mem_drop(&j->dec.q, &j->arena); mem_drop(&j->dec.q, &j->text); }
 
-/* Finds the streams of the payload, and decompresses those in the mask. They can have most bytes. Returns NULL or an error. */
-static const char *streams(ZSTD_DCtx *z, const u8 *pay, size_t n, u32 ns, u64 limit, u32 mask, u64 most, Quota *q, Mem *m, Cur s[NSTREAM]) {
+const char *streams(void *z, const u8 *pay, size_t n, u32 ns, u64 limit, u32 mask, u64 most, Quota *q, Mem *m, Cur s[NSTREAM]) {
     u64 total = 0; int last = -1;
     size_t at = (size_t)ns * DIR_ENT;
     if (ns > NSTREAM || at > n) return "bad stream directory";
@@ -115,8 +102,15 @@ static int move_own(File *g, Job *j) {
     return 1;
 }
 
+const char *file_header(const u8 h[FILE_HDR], u32 *maxb, u32 *maxt, u32 *maxd) {
+    if (h[8] != LGM_VERSION) return "the file has a different format version";
+    if (ld64(h + 40) != checksum(h, 40)) return "the file header has damage";
+    *maxb = ld32(h + 12); *maxt = ld32(h + 32); *maxd = ld32(h + 36);
+    return h[9] || h[10] || h[11] || ld64(h + 16) || ld64(h + 24) || !*maxb || *maxb > BLOCK_LIMIT || *maxt > TMPL_LIMIT || *maxd > DICT_LIMIT ? "bad file header" : NULL;
+}
+
 /* Reads the fields of a block header. */
-static const char *block_header(const u8 *h, u32 maxb, Job *j) {
+const char *block_header(const u8 h[BLOCK_HDR], u32 maxb, Job *j) {
     if (memcmp(h, "LGMB", 4) || ld64(h + 56) != checksum(h, 56)) return "a block header has damage";
     const u8 type = j->type = h[4];
     j->no_nl = h[5]; j->ns = ld16(h + 6); j->num = ld32(h + 8); j->raw = ld32(h + 12); j->len = ld32(h + 16); j->lines = ld32(h + 20);
@@ -135,12 +129,10 @@ static const char *next_block(File *g, Job *j) {
         if (!g->open) {
             size_t r = fread(h, 1, FILE_HDR, g->in);
             if (!r && g->files && !ferror(g->in)) { g->end = 1; return NULL; }
-            if (r != FILE_HDR || memcmp(h, magic, 8)) return g->files ? "unknown data after the end of the file" : "not a logami file";
-            if (h[8] != LGM_VERSION) return "the file has a different format version";
-            if (ld64(h + 40) != checksum(h, 40)) return "the file header has damage";
-            u32 maxt = ld32(h + 32), maxd = ld32(h + 36);
-            g->maxb = ld32(h + 12);
-            if (h[9] || h[10] || h[11] || ld64(h + 16) || ld64(h + 24) || !g->maxb || g->maxb > BLOCK_LIMIT || maxt > TMPL_LIMIT || maxd > DICT_LIMIT) return "bad file header";
+            if (r != FILE_HDR || memcmp(h, lgm_magic, 8)) return g->files ? "unknown data after the end of the file" : "not a logami file";
+            u32 maxt, maxd;
+            const char *bad = file_header(h, &g->maxb, &maxt, &maxd);
+            if (bad) return bad;
             g->in0 = st->in; g->lines0 = st->lines; g->blocks0 = st->blocks; g->dict_at = 0;
             g->state = 0; g->nb = 0; g->at = FILE_HDR;
             g->big = maxd > g->maxd;
@@ -206,7 +198,7 @@ static void *thread(void *p) {
     File *g = p;
     Job j;
     memset(&j, 0, sizeof j);
-    j.g = g; dec_init(&j.dec); j.dec.q.pool = &g->ahead;
+    dec_init(&j.dec); j.dec.q.pool = &g->ahead;
     if (!(j.z = ZSTD_createDCtx())) die_oom();
     for (int stop = 0; !stop;) {
         const char *why = NULL; const u8 *text = NULL;
@@ -302,7 +294,7 @@ static int read_block(Rec *r, u64 at) {
 /* Returns the bytes of the correct file header (48) or block header (64) at this place, or 0. */
 static u32 header_at(Rec *r, u64 at, u8 h[BLOCK_HDR]) {
     size_t n = read_at(r->in, at, h, BLOCK_HDR); Job t;
-    if (n >= FILE_HDR && !memcmp(h, magic, 8) && ld64(h + 40) == checksum(h, 40)) return FILE_HDR;
+    if (n >= FILE_HDR && !memcmp(h, lgm_magic, 8) && ld64(h + 40) == checksum(h, 40)) return FILE_HDR;
     return n == BLOCK_HDR && !block_header(h, BLOCK_LIMIT, &t) ? BLOCK_HDR : 0;
 }
 /* The next place, from at, that can be a header. */

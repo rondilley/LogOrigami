@@ -314,6 +314,9 @@ This table shows where the steps are in the source code:
 | `src/lex.c` | 1: the state machine and the fast paths |
 | `src/tset.c`, `src/lgtime.c` | 1 and 2: templates, dates, and times |
 | `src/enc.c` | 2 to 5: merge, columns, relations, encodings, and the dictionary |
+| `src/search.c` | Search for addresses, words, and numbers in a compressed file |
+| `src/index.c` | The index file `FILE.lgm.lgi`, for the search |
+| `src/part.c` | Decode of only the necessary values of a block, for the search |
 | `src/dec.c`, `src/file.c` | Decompression, checksums, threads, and `--recover` |
 
 To see the streams of your own log, use `logami -v -v FILE`.

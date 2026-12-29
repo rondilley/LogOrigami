@@ -39,7 +39,29 @@ int LLVMFuzzerTestOneInput(const u8 *d, size_t n) {
             at += BLOCK_HDR + len;
         }
         FILE *in = fmemopen(p, n, "rb");
-        if (in) { const u64 mem = n & 32 ? 0 : (u64)(n & 15) << 17; lgm_decompress(in, NULL, n & 16 ? 2 : 1, mem, &s, err); lgm_recover(in, NULL, NULL, mem, &s, err); fclose(in); }
+        if (in) { const u64 mem = n & 32 ? 0 : (u64)(n & 15) << 17; lgm_decompress(in, NULL, n & 16 ? 2 : 1, mem, &s, err); lgm_recover(in, NULL, NULL, mem, &s, err);
+            static const char *const text[] = { "10.1.2.3", "1.1.1.1", "2001:db8::1", "::", "00:1a:2b:3c:4d:5e", "00000000-0000-0000-0000-000000000000", "a", "10", "x-1", "port 22" };
+            Term *t[2] = { term_new(text[d[n - 1] % 10]), term_new(text[d[n - 2] % 10]) }; const int nt = 1 + (d[n - 1] >> 6 == 0), show = d[n - 2] >> 4 & 3 ? SHOW_SUMMARY : SHOW_LINES; FindStats f, f3; char e3[256];
+            rewind(in); const int r = lgm_search(in, NULL, t, nt, show, 1, mem, NULL, &f, err);
+            rewind(in); const int r3 = lgm_search(in, NULL, t, nt, show, 3, mem, NULL, &f3, e3);
+            if (r != r3 || f.found != f3.found || (r && strcmp(err, e3))) {
+                fprintf(stderr, "limit %llu: 1 thread: %d, %llu lines, %s. 3 threads: %d, %llu lines, %s\n", (unsigned long long)mem, r, (unsigned long long)f.found, r ? err : "", r3, (unsigned long long)f3.found, r3 ? e3 : "");
+                abort();
+            }                                              /* the result is the same for each number of threads */
+            /* The index: the same for each number of threads, and the search finds the same lines with it. */
+            char *x1 = NULL, *x3 = NULL; size_t n1, n3; FindStats g; FILE *o1 = open_memstream(&x1, &n1), *o3 = open_memstream(&x3, &n3);
+            rewind(in); const int i1 = lgm_index(in, o1, 1, mem, d[n - 1] & 3, &g, err);
+            rewind(in); const int i3 = lgm_index(in, o3, 3, mem, d[n - 1] & 3, &g, e3);
+            fclose(o1); fclose(o3);
+            if (i1 != i3 || (i1 && strcmp(err, e3)) || (!i1 && (n1 != n3 || memcmp(x1, x3, n1)))) { fprintf(stderr, "index: %d %s, %d %s\n", i1, i1 ? err : "", i3, i3 ? e3 : ""); abort(); }
+            if (!i1 && !r) {
+                FILE *x = fmemopen(x1, n1, "rb");
+                rewind(in); const int rx = lgm_search(in, NULL, t, nt, show, 1 + 2 * (d[n - 1] & 1), mem, x, &g, e3);
+                fclose(x);
+                if (rx || g.found != f.found) { fprintf(stderr, "with the index: %d, %llu lines, not %llu. %s\n", rx, (unsigned long long)g.found, (unsigned long long)f.found, rx ? e3 : ""); abort(); }
+            }
+            free(x1); free(x3);
+            term_free(t[0]); term_free(t[1]); fclose(in); }
     }
     free(p);
     return 0;
