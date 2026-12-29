@@ -8,7 +8,7 @@ The comparison with other template compressors started on Windows and was comple
 
 The search and the index are complete on Windows. The owner does the Linux work next. Known templates are on hold, and there is no code for them.
 
-**New files, not in git at this time:** `src/search.c`, `src/part.c`, `src/index.c`, `tests/search/`, `tests/fuzz/cover_fuzz.c`, `tests/fuzz/index.c`, `tests/fuzz/seeds.c`, `docs/INDEX-PLAN.md`, `docs/TEMPLATES-PLAN.md`, `docs/PLAN.md`, `research/`, and `tasks/`. A copy of the project must include them. Without the source files, the build fails.
+**A clone is sufficient.** The build and the tests do not use files from `research/` or `tasks/`, which are not in git. The random test of the search is `tests/search/random_search.c`. Do not put a file that the build or a test uses in `research/`.
 
 Start these commands on Linux, in this sequence:
 

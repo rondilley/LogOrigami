@@ -79,7 +79,7 @@ $(B)/seeds: tests/fuzz/seeds.c $(OBJ) $(ZOBJ)
 # It must have a clang, but not libFuzzer. It uses only synthetic data, and it does not delete files.
 PYTHON ?= python3
 CHECK_TIME ?= 60
-CHECK_SRC = research/checks/random_search.c tests/fuzz/decode.c $(patsubst %,src/%.c,$(filter-out search,$(SRC)))
+CHECK_SRC = tests/search/random_search.c tests/fuzz/decode.c $(patsubst %,src/%.c,$(filter-out search,$(SRC)))
 $(B)/search-san: $(CHECK_SRC) src/search.c src/lgm.h $(ZOBJ)
 	$(CLANG) $(STD) $(SAN) -o $@ $(CHECK_SRC) $(ZOBJ) $(ZLIB)
 $(B)/search-tsan: $(CHECK_SRC) src/search.c src/lgm.h $(ZOBJ)
