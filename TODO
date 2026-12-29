@@ -3,16 +3,10 @@ logami TODO
 
 Short-term:
 -----------
-* Test the last changes of version 0.1.0 on macOS and FreeBSD
+* Test version 0.2.0 on macOS and FreeBSD, also with "make search-check"
 
 Long-term:
 ----------
-* A search function for compressed files, and an index for it (the next feature).
-  The design and the measurements are in docs/INDEX-PLAN.md.
-  - Compare the search terms with the templates and strings, not with the lines.
-  - Examine the encoded columns, and write only the lines that agree.
-  - The index shows which blocks use a template, a string, or an address. It can
-    change only the speed, not the result.
 * ON HOLD - Known templates: edit, tag, and label them. The user tells
   logami about a known log structure and its key fields, so that logami does
   better and faster work on it.

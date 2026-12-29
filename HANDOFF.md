@@ -1,6 +1,6 @@
 # Handoff: state of logami
 
-**Date:** 2026-12-29. **Status:** version 0.1.0 is complete, with file format version 1. The owner closed it on 2026-12-26. The search and the index are new after this version.
+**Date:** 2026-12-29. **Status:** the version is 0.2.0, with file format version 1. It adds the search and the index to version 0.1.0, which the owner closed on 2026-12-26.
 
 The comparison with other template compressors started on Windows and was completed on tars. The result is in `docs/COMPARISON.md`.
 
@@ -136,9 +136,9 @@ On Windows 11 (x86_64, MSYS2 UCRT64, gcc 14.2.0), the tests of version 0.1.0 gav
 - A source of 4.6 GB and an `.lgm` file of 4.5 GB: correct.
 - The sanitizers of clang and libFuzzer did not run, because clang was not on the system.
 
-## Work after version 0.1.0
+## Open work
 
-Version 0.1.0 does not include this work. The first four items are the most important, because the tests of the last changes ran only on Linux and Windows.
+Version 0.2.0 does not include this work. The first four items are the most important, because the tests of the last changes ran only on Linux and Windows.
 
 1. Tests of time layouts 6 and 7 on macOS and FreeBSD. The Windows and Linux tests are complete.
 2. Tests of the field types SIZE and UUID, time layouts 8 and 9, and the streams for fractions and sequence numbers on macOS and FreeBSD. The Windows and Linux tests are complete.
@@ -147,15 +147,16 @@ Version 0.1.0 does not include this work. The first four items are the most impo
 5. A test with web logs from other servers. The change for quoted text used only the logs in `background/`.
 6. Comparison of the state machine with a version that uses only a table.
 
+Version 0.2.0 includes the search and the index. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows and Linux: start `make -f maint.mk search-check` on macOS and FreeBSD.
+
+The parts are: the reference program (`tests/search/`), the search with threads (`src/search.c`), the index file (`src/index.c`), and the decode of only the necessary values (`src/part.c`).
+
+Step 3 is at its gate of 1.5 ms only for HDFS blocks with a small number of result lines.
+
 Possible work, only if the owner agrees:
 
 - A better ratio for HPC. `docs/COMPARISON.md` has the known cause.
 - A build with a profile: 1% to 12% faster.
-- A search function for compressed files, and an index for it. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows and Linux: start `make -f maint.mk search-check` on macOS and FreeBSD.
-
-  The parts are: the reference program (`tests/search/`), the search with threads (`src/search.c`), the index file (`src/index.c`), and the decode of only the necessary values (`src/part.c`).
-
-  Step 3 is at its gate of 1.5 ms only for HDFS blocks with a small number of result lines.
 - Known templates: on hold. The owner is not sure that they help. The measurements in `docs/TEMPLATES-PLAN.md` show no important gain for the ratio or the speed. Do not start this work without a request from the owner.
 - Read only the blocks of a time range.
 - Less work for a log with a full dictionary. At this time, the encoder can parse such a block up to four times, one block after the other.

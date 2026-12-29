@@ -53,7 +53,7 @@ The logs above also had a part in the development of logami. For results on othe
 
 ## Status
 
-The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. Version 0.1.0 of the program is complete (2026-12-26). `NEWS` shows its contents.
+The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. The version of the program is 0.2.0 (2026-12-29). It adds the search and the index. `NEWS` shows the contents of each version.
 
 The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. In those tests, the compressed files were the same on the four systems. After that, the program changed. The tests of the last changes ran on Linux and on Windows 11, and the compressed files were the same on the two systems. They did not run on FreeBSD and macOS.
 
@@ -169,7 +169,14 @@ logami -v FILE             compress, and show the ratio, the speed, and the memo
 journalctl | logami > journal.lgm
 logami -T 2 FILE           use two threads
 logami --recover FILE.lgm  decompress a file with damage
+logami --search 10.1.2.3 FILE.lgm              write the lines with this address
+logami --search sshd --search root FILE.lgm    write the lines that contain the two words
+logami --search root --count FILE.lgm          show the number of lines
+logami --search root --summary FILE.lgm        show the templates of the lines, and their times
+logami --index FILE.lgm                        make the index FILE.lgm.lgi
 ```
+
+`--search` does not decompress the full file. With an index, it reads only the blocks that can contain the term, and the lines are the same. If you change the compressed file, make the index again. The manual page gives the full match rule.
 
 The default number of threads is half of the CPUs, 8 at most. Each thread uses approximately 60 MB of memory for compression. Level 9 uses blocks of 64 MB, so each thread can use 200 MB or more. The compressed file is the same for each number of threads.
 

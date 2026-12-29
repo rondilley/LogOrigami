@@ -1,3 +1,14 @@
+2026-12-29  Ron Dilley  <ron@rondilley.com>
+
+	* Version 0.2.0.
+	* Added --search: finds lines in compressed files, with threads. IPv4, IPv6, and MAC addresses and UUIDs agree by value. A maximum of 16 terms.
+	* Added --count and --summary for the search.
+	* Added --index and --no-index: the index file FILE.lgm.lgi rejects blocks that cannot contain the term.
+	* Added src/search.c, src/index.c, and src/part.c. The decoder can decode only the necessary values of a block.
+	* read_values: do not calculate a pointer from a stream that is not loaded.
+	* Added "make search-check", a reference program for the match rule, and fuzz tests for the index.
+	* bootstrap has the execute permission again.
+
 2026-12-26  Ron Dilley  <ron@rondilley.com>
 
 	* Version 0.1.0 is complete.

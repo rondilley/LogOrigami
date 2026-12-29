@@ -1,3 +1,15 @@
+Version 0.2.0 (2026-12-29):
+
+* --search finds the lines with a word, a text, a number, or an address in
+  compressed files, without decompression of the full file. A line must agree
+  with each --search term.
+* --count shows the number of lines, and --summary shows each template of the
+  lines with its times.
+* --index makes the index FILE.lgm.lgi. With it, --search reads only some
+  blocks. The lines are the same with and without the index.
+* The file format is version 1, with no change.
+* Tested on Linux and Windows 11. The tests on FreeBSD and macOS are open.
+
 Version 0.1.0 (2026-12-26):
 
 * First version: compression and decompression with threads.
