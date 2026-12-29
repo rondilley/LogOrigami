@@ -533,7 +533,7 @@ static const char *times(Part *p) {
 
 /* Reads n values of a column. num: their numbers, from low to high. row: where to write each one. */
 static const char *read_values(Part *p, const Column *c, u64 *val, const u32 *row, const u32 *num, u32 n) {
-    Dec *d = p->d; const u32 st = stream_of[c->ty], enc = c->e & 15, w = addr_width(c->ty);
+    Dec *d = p->d; const u32 enc = c->e & 15, st = enc == E_INLINE ? S_ILEN : stream_of[c->ty], w = addr_width(c->ty);
     Cur a = { p->x.s[st].p + c->data, p->x.s[st].e }, r; u64 v = 0, sum = 0; u8 *v6 = d->v6.p;
     u32 at = 0;                                            /* the number of the next value at a.p */
 #define STRING_OK(v) (c->ty != F_STR || (v) < d->k.ns)
@@ -589,7 +589,7 @@ static const char *read_values(Part *p, const Column *c, u64 *val, const u32 *ro
         return NULL;
     }
     default:                                               /* E_INLINE */
-        a = (Cur){ p->x.s[S_ILEN].p + c->data, p->x.s[S_ILEN].e }; sum = c->rank;
+        sum = c->rank;
         for (u32 i = 0; i < n; i++) {
             for (; at <= num[i]; at++) { sum += v; if (!vint(&a, &v)) return damaged; }
             val[row[i]] = STR_INLINE | sum << 32 | v;

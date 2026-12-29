@@ -6,11 +6,11 @@ The comparison with other template compressors started on Windows and was comple
 
 ## State on 2026-12-29: start here
 
-The search and the index are complete on Windows. The owner does the Linux work next. Known templates are on hold, and there is no code for them.
+The search and the index are complete on Windows and Linux. The tests on macOS and FreeBSD are open. Known templates are on hold, and there is no code for them.
 
 **A clone is sufficient.** The build and the tests do not use files from `research/` or `tasks/`, which are not in git. The random test of the search is `tests/search/random_search.c`. Do not put a file that the build or a test uses in `research/`.
 
-Start these commands on Linux, in this sequence:
+On macOS and FreeBSD, start these commands in this sequence. The section "Build and test" gives the limits of each system.
 
 ```
 make -s -f maint.mk -j8 all
@@ -23,14 +23,24 @@ make -f maint.mk valgrind
 
 `tests/cli.sh` must show 183 of 183. `search-check` shows `ok` or `FAILED` for each of its seven tests.
 
-**These parts did not run on Linux.** Examine them first if there is an error:
+**Results on Linux, 2026-12-29.** The system was x86_64 with GCC 15.2.0, clang 21.1.8, and zstd 1.5.7. The source was commit `53a98e6` with the correction of `src/part.c` below. The files in `src/` were the same for all these tests:
 
-- The search reads the file with `pread()` on Linux, and with a different function on Windows. GCC on Windows compiled the Linux code without warnings, but the code did not run.
-- `read_heads()` in `src/search.c` is new. It reads all block headers with a maximum of 32 threads. Its tests on Windows do not find data races, so the thread sanitizer is important here.
-- `search-check` ran on Windows with GCC in place of clang, and before the change to `read_heads()`.
-- The new parts of `tests/check.sh` and `tests/valgrind.sh`, and the libFuzzer targets, did not run on a computer.
+| Test | Result |
+|---|---|
+| `tests/cli.sh` | 183 of 183 |
+| `search-check`, 45 seconds for each random or fuzz test | 7 of 7 `ok` |
+| `check-full` | 52 of 52 files |
+| The three libFuzzer targets, 50 seconds each | No errors |
+| `tests/valgrind.sh` | 52 of 52 files, no errors and no leaks |
+| `make distcheck` in a new clone | Satisfactory |
+| Checksums in the table below | The same as on Windows, 6 of 6 |
 
-**Compare the output with Windows.** The files must have the same bytes if the zstd version is the same (1.5.7). Use `logami FILE`, then `logami --index FILE.lgm`, then `cksum`:
+- The search with `pread()` operates correctly on Linux.
+- The thread sanitizer found no data races in the search. `search-check` did the search 5,446 times with it. One more test, which is not in the project, did it 7,080 times in files of up to 334 blocks. Files with this number of blocks make `read_heads()` use more than one thread.
+- The clang sanitizer found one defect, in `read_values()` in `src/part.c`. For a column of strings that are not in the dictionary, the code calculated a pointer from a stream that was not loaded. This is undefined behavior, but the search results were correct. The correction uses the stream `S_ILEN` from the start.
+- `bootstrap` did not have the execute permission, so `./bootstrap` did not start in a new clone. A commit from Windows can remove this permission. To prevent this, run `git config core.filemode false` in the Windows repository.
+
+**Compare the output with Windows and Linux.** The files must have the same bytes if the zstd version is the same (1.5.7). Use `logami FILE`, then `logami --index FILE.lgm`, then `cksum`:
 
 | Log in `samples/public/` | `.lgm`: checksum/bytes | `.lgm.lgi`: checksum/bytes |
 |---|---|---|
@@ -141,7 +151,7 @@ Possible work, only if the owner agrees:
 
 - A better ratio for HPC. `docs/COMPARISON.md` has the known cause.
 - A build with a profile: 1% to 12% faster.
-- A search function for compressed files, and an index for it. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows only: start `make -f maint.mk search-check` on Linux, macOS, and FreeBSD.
+- A search function for compressed files, and an index for it. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows and Linux: start `make -f maint.mk search-check` on macOS and FreeBSD.
 
   The parts are: the reference program (`tests/search/`), the search with threads (`src/search.c`), the index file (`src/index.c`), and the decode of only the necessary values (`src/part.c`).
 

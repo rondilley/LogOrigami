@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-28. **Status:** the owner agreed with the design on 2026-12-29.
 
-Steps 1 to 6 and step 8 are complete. Step 7 is complete on Windows only. Step 3 is at its gate for only some blocks. Refer to "Results of the steps".
+Steps 1 to 6 and step 8 are complete. Step 7 is complete on Windows and Linux. The tests on macOS and FreeBSD are open. Step 3 is at its gate for only some blocks. Refer to "Results of the steps".
 
 **Goal:** answer a question about compressed logs at more than 100 GB of source text each second on one computer, and write only the lines that agree.
 
@@ -415,7 +415,7 @@ The last log is above 2%, because it is a bad case: almost each address is only 
 
 In the random logs, the index rejected 26% of the blocks. Four intentional errors in the index code were all found.
 
-**Step 7, hostile files and the four systems:** the gate is no sanitizer errors. **The step is not complete.** The Windows part has no errors, but the sanitizers did not run. This computer has no clang, and WSL does not start.
+**Step 7, hostile files and the four systems:** the gate is no sanitizer errors. **The step is complete on Windows and Linux, but not on macOS and FreeBSD.** The sanitizers of clang ran on Linux. They did not run on Windows, because that computer has no clang, and WSL does not start.
 
 On Windows, three other tools did a part of the work of the sanitizers:
 
@@ -427,6 +427,7 @@ These tools do not find data races between threads, or errors in buffers on the 
 
 | Defect found in step 7, corrected | Effect |
 |---|---|
+| `read_values()` in `src/part.c`: for a column of strings that are not in the dictionary, the code calculated a pointer from a stream that was not loaded. The clang sanitizer found this on Linux. | The results were correct, but it is undefined behavior in C |
 | Two empty strings in a damaged block: a null pointer went to `memcmp` with the size 0 | None in practice, but it is an error in the C standard |
 | A hostile index of 15 KB with 400 million empty strings | The search used 8.4 s. With the correction, it uses 0.13 s and ignores the index. |
 
@@ -446,9 +447,23 @@ These tools do not find data races between threads, or errors in buffers on the 
 | Reference tests, with an index | 5,271 |
 | Command line tests | 182 of 182 |
 
-Most fuzz runs were before the two corrections. After the last correction, the fuzz tests of the index and the decoder did 8,695 runs.
+Most fuzz runs were before the two corrections on Windows. After the last of these two, the fuzz tests of the index and the decoder did 8,695 runs.
 
-**To complete step 7,** start these commands on Linux, macOS, and FreeBSD:
+| Test on Linux with clang 21.1.8, 2026-12-29, no errors after the correction of `src/part.c` | Quantity |
+|---|---|
+| `search-check`: random logs with the address and undefined behavior sanitizers | 9,072 times the search |
+| `search-check`: random logs with the thread sanitizer | 5,446 times the search |
+| `search-check`: fuzz test of a hostile index | 4,866 runs |
+| `search-check`: fuzz test of the decoder, the search, and the maker of the index | 36,191 runs |
+| `search-check`: examples and random logs, compared with the reference | 13,977 |
+| libFuzzer: index, decoder, and encoder, 50 seconds each | 58,526 runs |
+| `check-full`: lossless, and the search with the sanitizers | 52 of 52 files |
+| `valgrind`, also with the index and the search | 52 of 52 files |
+| Command line tests | 183 of 183 |
+
+The thread sanitizer found no data races. These tests also do the Linux and sanitizer work that is "not done" in the text of steps 2 to 5. The checksums of three `.lgm` files and their indexes are the same on Linux and Windows. `HANDOFF.md` has these values.
+
+**To complete step 7,** start these commands on macOS and FreeBSD:
 
 ```
 make -s -f maint.mk -j8 all
@@ -456,9 +471,7 @@ make -f maint.mk search-check
 LOGAMI=$PWD/build/$(sh tests/system.sh)/logami sh tests/cli.sh
 ```
 
-`search-check` must have clang and Python 3. It uses only synthetic data, and libFuzzer is not necessary. It runs the search with the address, undefined behavior, and thread sanitizers, and it shows one line for each test. On Linux, start `make -f maint.mk check-full`, `fuzz`, and `valgrind` also. These three use the sample logs or libFuzzer.
-
-The new parts of `maint.mk` ran on Windows with GCC in place of clang. They did not run with the sanitizers of clang.
+`search-check` must have clang and Python 3. It uses only synthetic data, and libFuzzer is not necessary. It runs the search with the address, undefined behavior, and thread sanitizers, and it shows one line for each test. If the system has the necessary tools, start `make -f maint.mk check-full`, `fuzz`, and `valgrind` also. These three use the sample logs or libFuzzer.
 
 **Step 8, a log of 100 GB on a disk:** the index makes a search for an address 23 to 37 times faster from the disk. Without the index, the disk is the limit for almost all searches.
 
