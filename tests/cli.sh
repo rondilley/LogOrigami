@@ -230,6 +230,8 @@ cat addr.lgm addr.lgm > two; "$L" --search 10.1.3.3 two | wc -l > n2; "$L" --sea
 
 "$L" --progress -c keep 2> err > z && cmp -s z log.lgm; ok $? "--progress gives the same output"
 [ "$(tail -n 1 err)" = "progress $(($(wc -c < keep))) $(($(wc -c < keep)))" ]; ok $? "--progress shows the end"
+"$L" --progress -dc log.lgm 2> err | cmp -s - keep; ok $? "--progress gives the same output for -d"
+awk '$1 != "progress" || $2 + 0 < last || $2 + 0 > $3 + 0 { bad = 1 } { last = $2 + 0 } END { exit bad || !NR }' err; ok $? "--progress does not go back"
 is 2 "-T with a bad number" "$L" -T x log.lgm
 "$L" --verify -c keep | cmp -s - log.lgm; ok $? "--verify gives the same output"
 is 0 "--version" "$L" --version

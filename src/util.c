@@ -23,6 +23,14 @@ void die_oom(void) { fputs("logami: not enough memory\n", stderr); exit(1); }
 
 /* Large blocks: ask for large pages. Without them, the first use of each 4 KB page costs more time
    than the work on it. This is only advice, so an error is not important. */
+/* The progress thread must not ask the system for the position in the file: on Windows, _telli64() can move it back while
+   this thread reads, and then the same data comes two times. */
+u64 source_at;
+size_t source_read(void *p, size_t n, FILE *in) {
+    const size_t r = fread(p, 1, n, in);
+    __atomic_add_fetch(&source_at, r, __ATOMIC_RELAXED);
+    return r;
+}
 void *xrealloc(void *p, size_t n) {
     p = realloc(p, n ? n : 1);
     if (!p) die_oom();

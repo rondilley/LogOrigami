@@ -14,6 +14,7 @@ void dict_init(Dict *d, u32 max_tmpl, u32 max_dict) {
     d->max_tmpl = max_tmpl; d->max_dict = max_dict;
     d->scap = 64;
     d->soff = xrealloc(NULL, d->scap * sizeof *d->soff);
+    d->ts.opcap = 16; d->ts.ops = xrealloc(NULL, d->ts.opcap * sizeof *d->ts.ops);     /* not NULL, also if no template has a field */
     d->soff[0] = 0;
 }
 void dict_free(Dict *d) { tset_free(&d->ts); buf_free(&d->sbytes); free(d->soff); memset(d, 0, sizeof *d); }

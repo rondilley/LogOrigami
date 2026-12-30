@@ -3,10 +3,8 @@ logami TODO
 
 Short-term:
 -----------
-* Test version 0.2.0 on FreeBSD, also with "make search-check"
-
-* Graphical program: test the GTK windows on FreeBSD.
-  The part for all systems is src/gui/job.c. Refer to docs/GUI.md.
+* Do "make check-full" on FreeBSD with the private logs also. It is correct
+  with the other 41 logs (2026-12-30)
 
 Long-term:
 ----------

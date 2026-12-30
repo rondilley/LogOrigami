@@ -1090,7 +1090,7 @@ static int put_sequence(Enc *e, struct Place *pl, const u32 *byf) {
         const u32 id = byf[r];
         const Tset *s = e->out[id] ? &e->mts : &e->ts;
         const Tmpl *t = e->out[id] ? e->mts.t + e->out[id] - 1 : e->ts.t + id;
-        const Op *o = s->ops + t->op;
+        const Op *o = t->nop ? s->ops + t->op : NULL;
         int *f = at + (size_t)r * SEQ_FIELDS; u32 n = 0;
         for (u32 k = 0, i = 0; k < t->nop && n < SEQ_FIELDS; k++) {
             if ((o[k].type == F_DEC || o[k].type == F_DECW) && (int)i != pl[r].lt) f[n++] = (int)i;
@@ -1225,7 +1225,7 @@ static void columns(Enc *e, u8 *base) {
     for (int few = 0; few < 2; few++) for (u32 r = 0; r < e->nused; r++) {
         struct Place *p = pl + r;
         if (p->lt >= 0) continue;
-        const Tmpl *t = TMPL(byf[r]); const Op *o = TSET(byf[r])->ops + t->op;
+        const Tmpl *t = TMPL(byf[r]); const Op *o = t->nop ? TSET(byf[r])->ops + t->op : NULL;
         for (u32 k = 0, i = 0; k < t->nop && p->lt < 0; k++) {
             if (o[k].type == F_DEC && !has_size(o, k, t->nop) && is_epoch(e, p->v + (size_t)i * p->cnt, p->cnt, few, &lo, &hi)) { p->lt = (int)i; epoch = 1; }
             i += op_values(o + k);                         /* there is no TIME field, so each field has one value */
@@ -1601,7 +1601,7 @@ static int read_block(Enc *e) {
     have = g->ncarry; g->ncarry = 0;
     if (have) memcpy(e->p, g->carry, have);
     while (!g->eof && have < max) {
-        size_t r = fread(e->p + have, 1, max - have, g->in);
+        size_t r = source_read(e->p + have, max - have, g->in);
         have += r;
         if (!r) { g->eof = 1; g->read_error = ferror(g->in); }
     }

@@ -3,16 +3,19 @@ After version 0.2.0:
 * logami-gui.exe is a graphical program for Windows, in the form of 7-Zip. It
   has the functions of logami: compression, extraction, test, recovery, the
   index, and the search. Refer to docs/GUI.md.
-* logami-gui is the same graphical program for Linux, with GTK 4.12 or a
+* logami-gui is the same graphical program for Linux and FreeBSD, with GTK 4.12 or a
   subsequent version. `configure --without-gui` does not build it.
 * logami.app is the same graphical program for macOS, with Cocoa. `make install`
   puts it in /usr/local/Applications. `make install appsdir=/Applications` uses
   the usual folder.
-* The tests of the search and the index also ran on macOS. The tests on FreeBSD
-  are open.
+* The tests of the search and the index also ran on macOS and
+  FreeBSD.
 * `--progress` writes the position in the source file. A different program can
   read it.
 * logami.exe has an icon on Windows.
+* Correction: in a test version of logami-gui.exe, the progress display could
+  cause incorrect data. Compare the .lgm files from such a version with their
+  logs before you delete the logs.
 
 Version 0.2.0 (2026-12-29):
 

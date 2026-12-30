@@ -211,7 +211,7 @@ Get all good text from a file with damage:
 .B logami \-\-recover \-o good.log damaged.lgm
 .SH GRAPHICAL PROGRAM
 .B logami\-gui
-has the same functions in windows. It is available for Windows, Linux, and macOS.
+has the same functions in windows. It is available for Windows, Linux, FreeBSD, and macOS.
 On macOS, it is the program
 .BR logami.app .
 The build can omit it.

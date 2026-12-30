@@ -33,7 +33,9 @@ def until(f, what, t=40):
         time.sleep(.02)
     raise SystemExit('TIMEOUT: ' + what)
 def set_text(h, s): b = C.create_unicode_buffer(s); u.SendMessageW(h, 12, None, C.cast(b, C.c_void_p))
-def click(w, i): u.PostMessageW(u.GetDlgItem(w, i), 0xF5, None, None)
+def click(w, i):
+    # Not BM_CLICK: it does not always operate if the window is not active. This is the message that the button sends.
+    b = u.GetDlgItem(w, i); until(lambda: u.IsWindowEnabled(b), f'button {i}'); u.PostMessageW(w, 0x111, i, b)
 def check(w, i, on): u.SendMessageW(u.GetDlgItem(w, i), 0xF1, int(on), None)
 def choose(w, i, k): u.SendMessageW(u.GetDlgItem(w, i), 0x14E, k, None)
 def item(w, i): return text(u.GetDlgItem(w, i))

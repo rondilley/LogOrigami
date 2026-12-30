@@ -7,6 +7,10 @@ V=${VALGRIND:-valgrind}
 command -v ${V%% *} > /dev/null || { echo "valgrind is not installed" >&2; exit 2; }
 T=$(mktemp -d) && export T V || exit 2
 trap 'rm -rf "$T"' EXIT
+if [ "$(uname -s)" = FreeBSD ]; then                       # its libc keeps the buffer of stdout until exit: not a leak
+    printf '{\n stdout buffer\n Memcheck:Leak\n match-leak-kinds: reachable\n fun:malloc\n fun:setvbuf\n fun:one\n}\n' > "$T/libc.supp"
+    V="$V --suppressions=$T/libc.supp"
+fi
 [ $# -gt 0 ] || set -- $(find samples -name '*.log')
 one='
 n=$(echo "$1" | tr / _); s=$T/$n; r=0

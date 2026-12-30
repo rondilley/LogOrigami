@@ -179,11 +179,14 @@ static void t_cancel(void) {
 }
 static GBytes *join(GBytes *a, GBytes *b) { GString *s = g_string_new_len(g_bytes_get_data(a, NULL), (gssize)g_bytes_get_size(a)); g_string_append_len(s, g_bytes_get_data(b, NULL), (gssize)g_bytes_get_size(b)); return g_string_free_to_bytes(s); }
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-/* The file dialog of GTK: gives it a name, and accepts it. */
+/* The file dialog of GTK: gives it a name, and accepts it. The dialog must open in the folder of the first file.
+   GTK (4.16 and later) can stop with an error if the dialog closes, or gets a different folder, while its path bar loads
+   (gtk_path_bar_set_file_finish). Thus do not set the folder, and wait before the end. */
+static int in_folder(GtkWidget *d, GFile *f) { GFile *g = gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(d)); const int is = g && g_file_equal(f, g); g_clear_object(&g); return is; }
 static void accept_name(const char *p) {
     GtkWidget *d = wait_window("Save the results"); char *dir = g_path_get_dirname(p); GFile *f = g_file_new_for_path(dir);
-    ok(GTK_IS_FILE_CHOOSER(d), "the file dialog is that of GTK"); run_for(.3);
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(d), f, NULL); gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(d), base_name(p)); run_for(.3);
+    ok(GTK_IS_FILE_CHOOSER(d), "the file dialog is that of GTK"); UNTIL(in_folder(d, f)); run_for(1);
+    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(d), base_name(p)); run_for(.1);
     gtk_dialog_response(GTK_DIALOG(d), GTK_RESPONSE_ACCEPT); UNTIL(!window("Save the results"));
 }
 G_GNUC_END_IGNORE_DEPRECATIONS

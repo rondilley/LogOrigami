@@ -84,7 +84,7 @@ static u32 count_bits(const u8 *s, u64 a, u64 b) {
 /* ---- streams ---- */
 /* The places of the columns in the streams that are new. The address stream is done in part_open. */
 static const char *places(Part *p, u32 mask) {
-    Column *c = p->cols.p, *e = c + p->ncol; u64 v;
+    Column *c = p->cols.p, *e = p->ncol ? c + p->ncol : c; u64 v;      /* without columns, c can be NULL */
     Cur s[NSTREAM];
     memcpy(s, p->x.s, sizeof s);
     for (; c < e; c++) {
@@ -415,13 +415,13 @@ const char *part_match(Part *p, u8 ty, const u8 *val, u64 num, int *hit) {
     Column *c = p->cols.p; const char *why;
     for (u32 i = 0; i < p->ncol; i++) c[i].hit = 0;        /* there can be a term before this one */
     p->loaded &= ~(1u << 31);
-    for (Column *e = c + p->ncol; c < e; c++) if (c->ty == ty && c->e >> 5 != R_FRAC && c->e >> 5 != R_SEQ) { if ((why = match_column(p, c, val, num))) return why; *hit |= c->hit; }
+    if (p->ncol) for (Column *e = c + p->ncol; c < e; c++) if (c->ty == ty && c->e >> 5 != R_FRAC && c->e >> 5 != R_SEQ) { if ((why = match_column(p, c, val, num))) return why; *hit |= c->hit; }
     return NULL;
 }
 
 static inline u64 be(const u8 *p, u32 n) { u64 v = 0; while (n--) v = v << 8 | *p++; return v; }
 void part_addresses(Part *p, void (*put)(void *to, u8 ty, u64 hi, u64 lo), void *to) {
-    for (const Column *c = p->cols.p, *e = c + p->ncol; c < e; c++) {
+    if (p->ncol) for (const Column *c = p->cols.p, *e = c + p->ncol; c < e; c++) {
         const u32 w = addr_width(c->ty), enc = c->e & 15; u64 n = enc == E_CONST ? 1 : c->n, v, q = 0;
         Cur a = { p->x.s[S_ADDR].p + c->data, p->x.s[S_ADDR].e };
         if (!w || !c->n) continue;
@@ -633,7 +633,7 @@ static const char *last_line(Part *p, u32 *lines) {
     if (!ROOM(p->eq, ((size_t)p->nt + 1) * 4)) return too_much;
     u32 *end = p->eq.p;                                    /* for each template: the last necessary row plus 1 */
     memset(end, 0, ((size_t)p->nt + 1) * 4);
-    for (const Column *c = p->cols.p, *e = c + p->ncol; c < e; c++) if (c->need && (c->e >> 5 == R_FRAC || c->e >> 5 == R_SEQ)) {
+    if (p->ncol) for (const Column *c = p->cols.p, *e = c + p->ncol; c < e; c++) if (c->need && (c->e >> 5 == R_FRAC || c->e >> 5 == R_SEQ)) {
         u32 r = c->rows;
         while (r > end[c->tmpl] && !bit(need, c->at + r - 1)) r--;
         end[c->tmpl] = r;                                  /* not less than before */
@@ -672,7 +672,7 @@ static const char *decode(Part *p) {
 }
 static void clear(Part *p) {
     memset(p->need.p, 0, (p->nval / 64 + 1) * 8);
-    for (Column *c = p->cols.p, *e = c + p->ncol; c < e; c++) c->need = 0;
+    if (p->ncol) for (Column *c = p->cols.p, *e = c + p->ncol; c < e; c++) c->need = 0;
 }
 int part_wants(const Part *p, const Column *c, u8 what) {
     if (c->ty == F_STR) return what & P_STRINGS;
@@ -680,7 +680,7 @@ int part_wants(const Part *p, const Column *c, u8 what) {
 }
 const char *part_fields(Part *p, const u8 *what) {
     clear(p);
-    for (Column *c = p->cols.p, *e = c + p->ncol; c < e; c++) if (part_wants(p, c, what[c->tmpl])) { c->need = 1; for (u64 i = 0; i < c->rows; i++) set_bit(p->need.p, c->at + i); }
+    if (p->ncol) for (Column *c = p->cols.p, *e = c + p->ncol; c < e; c++) if (part_wants(p, c, what[c->tmpl])) { c->need = 1; for (u64 i = 0; i < c->rows; i++) set_bit(p->need.p, c->at + i); }
     return decode(p);
 }
 const char *part_times(Part *p) {
@@ -696,7 +696,7 @@ const char *part_values(Part *p) {
         const u64 a = loc[i].row0, end = a + loc[i].cnt;
         if (next_bit(p->sel.p, a, end) == end) continue;
         if (loc[i].t->lt >= 0) loc[i].col0 |= TIME;
-        for (Column *c = col + first[i], *e = col + first[i + 1]; c < e; c++) {
+        if (p->ncol) for (Column *c = col + first[i], *e = col + first[i + 1]; c < e; c++) {
             c->need = 1;
             for (u64 r = a; (r = next_bit(p->sel.p, r, end)) < end; r++) set_bit(need, c->at + (r - a));
         }

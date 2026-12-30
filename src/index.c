@@ -85,7 +85,7 @@ void index_add(IndexMaker *m, const Gather *a) {
     v = (u32 *)a->slen.p;
     const u8 *s = a->sbytes.p;
     for (size_t i = 0; i < a->slen.n / 4; s += v[i++]) put_pair(&m->inl, string_id(m, s, v[i]), block);
-    if (a->flags & IX_NO_ADDR) return;
+    if (a->flags & IX_NO_ADDR || !a->addr.n) return;
     const size_t at = m->addr.n;
     buf_put(&m->addr, a->addr.p, a->addr.n);
     for (Addr *x = (Addr *)(m->addr.p + at), *e = x + a->addr.n / sizeof *x; x < e; x++) x->block = block;

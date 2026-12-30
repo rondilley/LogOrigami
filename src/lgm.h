@@ -62,6 +62,8 @@ enum { R_NONE, R_TIME, R_LINE, R_LINK, R_FRAC, R_SEQ, R_MAX };
 typedef struct { u8 *p; size_t n, cap; } Buf;
 void die_oom(void) __attribute__((noreturn, cold));
 void *xrealloc(void *p, size_t n);
+extern u64 source_at;                                      /* the bytes read from the source file, for --progress */
+size_t source_read(void *p, size_t n, FILE *in);
 void buf_grow(Buf *b, size_t add);
 void buf_free(Buf *b);
 static inline u8 *buf_room(Buf *b, size_t add) {

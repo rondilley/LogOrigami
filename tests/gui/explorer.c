@@ -17,7 +17,7 @@ int main(void) {
     int n, bad = 0; wchar_t **a = CommandLineToArgvW(GetCommandLineW(), &n); HKEY h;
     if (n != 2 || file_exists(a[1])) { puts("usage: explorer NEW_FILE"); return 2; }
     if (RegLoadAppKeyW(a[1], &h, KEY_ALL_ACCESS, 0, 0)) { puts("cannot make the private registry"); return 2; }
-#define OK(x) (bad += !(x), printf("%s %s\n", (x) ? "ok  " : "BAD ", #x))
+#define OK(x) do { const int good_ = (x); bad += !good_; printf("%s %s\n", good_ ? "ok  " : "BAD ", #x); } while (0)
     DWORD sub = 1, val = 1;
     if (RegQueryInfoKeyW(h, NULL, NULL, NULL, &sub, NULL, NULL, &val, NULL, NULL, NULL, NULL) || sub || val) { puts("the private registry is not empty: stop"); return 2; }
     explorer_root = h;                                       /* all functions of explorer.c use only this key */

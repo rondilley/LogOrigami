@@ -6,9 +6,9 @@ The comparison with other template compressors started on Windows and was comple
 
 ## State on 2026-12-29: start here
 
-The search and the index are complete on Windows, Linux, and macOS. The tests on FreeBSD are open. Known templates are on hold, and there is no code for them.
+The search and the index are complete on Windows, Linux, macOS, and FreeBSD. Known templates are on hold, and there is no code for them.
 
-**The graphical program.** `logami-gui` operates on Windows, Linux, and macOS. `docs/GUI.md` gives its functions, design, and tests. `make -f maint.mk gui-check` does its tests on Windows, and `make -f maint.mk gtk-check` does them on Linux. `make -f maint.mk mac-check` does them on macOS.
+**The graphical program.** `logami-gui` operates on Windows, Linux, FreeBSD, and macOS. `docs/GUI.md` gives its functions, design, and tests. `make -f maint.mk gui-check` does its tests on Windows, and `make -f maint.mk gtk-check` does them on Linux and FreeBSD. `make -f maint.mk mac-check` does them on macOS.
 
 Results on Windows 11, 2026-12-29, with the source after commit `6c98052`:
 
@@ -18,6 +18,17 @@ Results on Windows 11, 2026-12-29, with the source after commit `6c98052`:
 | `tests/gui/win32.py`, before the new test `t_percent()` | 40 of 40 |
 | `tests/gui/explorer.c` | Satisfactory |
 | `make distcheck` in a clean copy | Satisfactory |
+
+**Correction of `--progress`, 2026-12-30.** The progress thread asked the system for the position in the source file. On Windows, `_telli64()` can move the position back while a different thread reads. The program then read the same data two times:
+
+- The extraction of a small file stopped with an error in 69 of 8,448 runs. After the correction, there were no errors in 5,714 runs.
+- The compression could make a file with incorrect contents and show no error. `--verify` did not find it. This occurred only in a test that asked for the position very frequently. It did not occur in 911 runs of the usual program.
+- `logami-gui.exe` always uses `--progress`. Do a comparison of the `.lgm` files from an older `logami-gui.exe` with their logs before you delete the logs.
+- On all systems, `source_read()` in `src/util.c` counts the bytes, and the progress thread reads only this number. Do not use the position of the file in that thread.
+- If the system cannot read the source at the end of a compressed file, the message is "cannot read the source". Before, it was "unknown data after the end of the file".
+- `tests/cli.sh` has two new tests for `--progress`. They cannot show the initial error each time, because it occurred only in some runs.
+- `tests/gui/win32.py` does not use `BM_CLICK`, because the program did not always get the click if its window was not active.
+- After the correction, `gui-check` was satisfactory in three runs, with 43 of 43 tests of the windows in each. The compressed files of 41 logs have the same bytes as before, and the speed is the same.
 
 ### The graphical program for Linux (GTK 4)
 
@@ -35,11 +46,38 @@ Results on Linux, 2026-12-29, with GCC, clang, and GTK 4.22:
 
 These points are open:
 
-- No test ran on FreeBSD, and no test ran with GTK 4.12, which is the minimum version.
+- No test ran with GTK 4.12, which is the minimum version.
 - The program ran on Wayland only one time, by accident. All tests but "Copy" were satisfactory. Wayland lets a program copy only after an input of the user, so do this test by hand.
 - `make install` and the file type ran only in a test folder. Do a check of them on a desktop.
 - `src/gui/progress.c` (Windows) has a correction: the percentage does not include the index tasks. Start `make -f maint.mk gui-check` on Windows, because this change had only a compile check on Linux. The new test `t_percent()` in `tests/gui/win32.py` examines the percentage, and it did not run at this time.
 - On Windows, the first lines of a file can be more than 10,000, because the program stops only at the end of a data block.
+
+### The graphical program for FreeBSD (GTK 4)
+
+FreeBSD uses the same source as Linux. For the windows, no change in `src/` was necessary. Only the test changed.
+
+Results on FreeBSD 14.2 (amd64) in a virtual machine, 2026-12-29, with clang 18 and GTK 4.16.12:
+
+| Test | Result |
+|---|---|
+| `tests/cli.sh`, with zstd 1.5.6 of the system and with the zstd 1.5.7 source | 185 of 185 |
+| `gmake -f maint.mk gtk-check` | 78 of 78, in three runs. Also 78 of 78 on 2026-12-30, after the last correction in `src/`. |
+| The same test with the address and undefined behavior sanitizers | 78 of 78, in two runs, no errors. The leak test was off. |
+| `make distcheck` in a clean copy, with `--with-gui` | Satisfactory |
+| `make install` in a test folder, the `.desktop` file, and the file type | Satisfactory |
+
+The test had these problems, and they are corrected:
+
+- FreeBSD has no `xvfb-run`. `tests/gui/gtk.sh` starts `Xvfb` if that script is not there.
+- Without a session, GLib starts a temporary D-Bus. If it stops, GLib stops the test with `SIGTERM`. The test does not use D-Bus on a display that it starts.
+- The worker replaces its argument `--worker` with `logami`. For a command line of more than 256 bytes, FreeBSD shows the new text. The test looks for `--progress`.
+- The test paused the worker before its work started. It then stayed in the pause. The test waits for the temporary file.
+
+These points are open:
+
+- GTK has an error in `gtk_path_bar_set_file_finish()`, in version 4.16.12 and in the source of 2026-12-29. If the file dialog closes while its path bar loads, GTK can stop the program. This occurred only in the test, on a computer with much work. The new test does not cause it.
+- No person used the program on a desktop with FreeBSD.
+- `tests/gui/gtk.sh` and `tests/gui/gtk.c` changed after the results on Linux above.
 
 ### The graphical program for macOS (Cocoa)
 
@@ -66,7 +104,27 @@ These points are open:
 
 **A clone is sufficient.** The build and the tests do not use files from `research/` or `tasks/`, which are not in git. The random test of the search is `tests/search/random_search.c`. Do not put a file that the build or a test uses in `research/`.
 
-On FreeBSD, start these commands in this sequence. The section "Build and test" gives the limits of each system.
+**Results on FreeBSD 14.2, 2026-12-30,** with clang 18, `gmake`, and the zstd 1.5.7 source:
+
+| Test | Result |
+|---|---|
+| `tests/cli.sh` | 187 of 187 |
+| `tests/cli.sh` with the sanitizer build | 187 of 187 |
+| `check-full` | 41 of 41 files. The 11 private logs were not on the system. |
+| `search-check`, 60 seconds for each random or fuzz test | 7 of 7 `ok` |
+| `fuzz`, 60 seconds for each of the three targets | No errors: 8,125, 20,673, and 1,617 runs |
+| `valgrind` 3.27.1 | 41 of 41 files, no errors and no leaks |
+| `gprof` with `openssh.log` | Shows the profile |
+| Checksums in the table below | The same as on the other systems, 6 of 6 |
+
+- Before the correction, `san1`, `san2`, and `decode` stopped. For an empty list, the code added 0 to a null pointer. C11 gives no result for this. The search results were correct.
+- The corrections are in `src/index.c`, `src/part.c`, and `src/search.c`. In `src/dec.c`, `dict_init()` gives memory to the list of fields, so it is not NULL.
+- Do not add a test for this to the loops in `src/dec.c`. Such a test made the decompression 6% slower. The version with `dict_init()` is 1.7% slower than before, for `openssh.log` with one thread.
+- `src/lex.c` (line 387) and `src/enc.c` (lines 1093 and 1228) had the same type of code. For a log that started with an empty line, the sanitizer build of `logami` stopped there, and `tests/cli.sh` showed 181 of 185 with it. The usual build was correct. `search-check` did not show this. The three lines are corrected.
+- On FreeBSD, `valgrind` reports the output buffer from `setvbuf()` in `src/main.c` as "still reachable". The system library keeps this buffer until the program stops. It is not a defect of `logami`. On FreeBSD, `tests/valgrind.sh` ignores only this buffer.
+- After these changes, `tests/cli.sh` also gave 187 of 187 on Windows. No test ran on Linux or macOS.
+
+On each system, these are the commands for the tests. The section "Build and test" gives the limits of each system. On FreeBSD, use `gmake`. The table above shows which tests are open there.
 
 ```
 make -s -f maint.mk -j8 all
@@ -77,7 +135,7 @@ make -f maint.mk fuzz
 make -f maint.mk valgrind
 ```
 
-`tests/cli.sh` must show 185 of 185. `search-check` shows `ok` or `FAILED` for each of its seven tests.
+`tests/cli.sh` must show 187 of 187. `search-check` shows `ok` or `FAILED` for each of its seven tests.
 
 **Results on Linux, 2026-12-29.** The system was x86_64 with GCC 15.2.0, clang 21.1.8, and zstd 1.5.7. The source was commit `53a98e6` with the correction of `src/part.c` below. The files in `src/` were the same for all these tests:
 
@@ -188,7 +246,8 @@ On macOS with an Apple processor, `tests/cli.sh`, `check-full`, `make benchmark`
 On FreeBSD 14.2 (amd64), `make check` and `make benchmark` gave satisfactory results on 2026-12-25. `make check` ran with the zstd library of the system and with the zstd source. These notes apply to FreeBSD:
 
 - The sanitizer builds and the fuzz tests gave no errors. The build used `clang` directly, because `gmake` was not on the system.
-- `check-full` with the sample logs, `valgrind`, and `gprof` did not run.
+- FreeBSD does not use `GMON_OUT_PREFIX` for the profile files, and its `gprof` uses the option `-l` for the table of functions. `tests/gprof.sh` operates there. It stops with an error if there is no profile. This version of the script ran only on FreeBSD.
+- The results of 2026-12-30 are in the section "State on 2026-12-29: start here".
 
 On Windows 11 (x86_64, MSYS2 UCRT64, gcc 14.2.0), the tests of version 0.1.0 gave satisfactory results on 2026-12-26:
 
@@ -202,7 +261,7 @@ On Windows 11 (x86_64, MSYS2 UCRT64, gcc 14.2.0), the tests of version 0.1.0 gav
 
 ## Open work
 
-Version 0.2.0 does not include this work. The first four items are the most important, because the tests of the last changes did not run on FreeBSD.
+Version 0.2.0 does not include this work. The first four items are the most important, because on FreeBSD only `tests/cli.sh`, `search-check`, and `gtk-check` ran after the last changes.
 
 1. Tests of time layouts 6 and 7 on FreeBSD. The Windows, Linux, and macOS tests are complete.
 2. Tests of the field types SIZE and UUID, time layouts 8 and 9, and the streams for fractions and sequence numbers on FreeBSD. The Windows, Linux, and macOS tests are complete.
@@ -211,7 +270,7 @@ Version 0.2.0 does not include this work. The first four items are the most impo
 5. A test with web logs from other servers. The change for quoted text used only the logs in `background/`.
 6. Comparison of the state machine with a version that uses only a table.
 
-Version 0.2.0 includes the search and the index. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows, Linux, and macOS: start `make -f maint.mk search-check` on FreeBSD.
+Version 0.2.0 includes the search and the index. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows, Linux, macOS, and FreeBSD.
 
 The parts are: the reference program (`tests/search/`), the search with threads (`src/search.c`), the index file (`src/index.c`), and the decode of only the necessary values (`src/part.c`).
 

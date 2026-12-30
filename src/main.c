@@ -123,14 +123,10 @@ static int default_threads(void) { int n = cores() / 2; return n < 1 ? 1 : n > 8
 
 /* --progress: a thread shows the position in the source file. The search reads by position on most systems, so it shows
    only the start and the end. */
-typedef struct { FILE *in; u64 size; int on, stop; pthread_t id; pthread_mutex_t mu; pthread_cond_t cv; } Progress;
+typedef struct { u64 size; int on, stop; pthread_t id; pthread_mutex_t mu; pthread_cond_t cv; } Progress;
 static void show_progress(const Progress *p, int end) {
-#ifdef _WIN32
-    const long long at = _telli64(_fileno(p->in));
-#else
-    const long long at = (long long)lseek(fileno(p->in), 0, SEEK_CUR);
-#endif
-    fprintf(stderr, "progress %llu %llu\n", end ? (unsigned long long)p->size : at < 0 ? 0ull : (unsigned long long)at, (unsigned long long)p->size);
+    const u64 at = __atomic_load_n(&source_at, __ATOMIC_RELAXED);
+    fprintf(stderr, "progress %llu %llu\n", (unsigned long long)(end || at > p->size ? p->size : at), (unsigned long long)p->size);
     fflush(stderr);
 }
 static void *progress_thread(void *v) {
@@ -146,10 +142,10 @@ static void *progress_thread(void *v) {
     pthread_mutex_unlock(&p->mu);
     return NULL;
 }
-static void progress_start(Progress *p, int want, FILE *in, u64 size) {
+static void progress_start(Progress *p, int want, u64 size) {
     memset(p, 0, sizeof *p);
     if (!want) return;
-    p->in = in; p->size = size;
+    p->size = size; source_at = 0;
     pthread_mutex_init(&p->mu, NULL); pthread_cond_init(&p->cv, NULL);
     p->on = !pthread_create(&p->id, NULL, progress_thread, p);
 }
@@ -230,7 +226,7 @@ static int one(const char *name, const Opt *o) {
     setvbuf(in, NULL, _IONBF, 0);                          /* the reads and writes are large */
     if (out) setvbuf(out, NULL, _IOFBF, 1 << 16);
     double t = o->verbose ? now(CLOCK_MONOTONIC) : 0, c = o->verbose ? now(CLOCK_PROCESS_CPUTIME_ID) : 0;
-    progress_start(&pr, o->progress, in, (u64)a.st_size);
+    progress_start(&pr, o->progress, (u64)a.st_size);
     bad = o->index ? lgm_index(in, out, o->enc.threads, o->mem, INDEX_SHARE, &f, err) : o->recover ? lgm_recover(in, out, shown, o->mem, &st, err) : o->dec || o->test ? lgm_decompress(in, out, o->enc.threads, o->mem, &st, err) : lgm_compress(in, out, &o->enc, &st, err);
     progress_end(&pr, !bad);
     if (bad) fail(shown, err);
@@ -281,7 +277,7 @@ static int search(const char *name, const Opt *o, Term *const *term, int terms, 
     }
     if (show == SHOW_SUMMARY && many) { printf("%s:\n", shown); }
     const double t = o->verbose ? now(CLOCK_MONOTONIC) : 0;
-    progress_start(&pr, o->progress, in, (u64)a.st_size);
+    progress_start(&pr, o->progress, (u64)a.st_size);
     const int bad = lgm_search(in, show == SHOW_COUNT ? NULL : stdout, term, terms, show, o->enc.threads, o->mem, index, &f, err);
     progress_end(&pr, !bad);
     if (index) { fclose(index); if (f.note) fprintf(stderr, "logami: %s: %s. The search did not use it.\n", path, f.note); }

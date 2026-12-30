@@ -18,7 +18,15 @@
 	* Added logami.app for macOS, with Cocoa: src/gui/mac/, src/gui/logami.icns, and the rules in Makefile.am and maint.mk.
 	* logami.1.in, docs/GUI.md, docs/INDEX-PLAN.md: the graphical program, its keys on macOS, and the results on macOS.
 	* Added "make -f maint.mk mac-check", the test of the Cocoa program.
-	* tests/cli.sh: three awk programs and one test of a line count now operate with the awk and wc of macOS.
+	* tests/cli.sh: three awk scripts and one test of a line count operate with the awk and wc of macOS.
+	* src/dec.c, src/enc.c, src/index.c, src/lex.c, src/part.c, src/search.c: no calculation with a null pointer for an empty list. "make check-full", "make search-check", and "make fuzz" are correct on FreeBSD. valgrind finds no leak in logami there.
+	* src/util.c, src/main.c, src/enc.c, src/file.c, src/search.c: the thread for `--progress` does not use the position of the source file. On Windows, it could move the position back, and the program then read the same data two times. This had an effect on logami-gui.exe.
+	* src/file.c: the correct message if the system cannot read the source at the end of a compressed file.
+	* tests/cli.sh: two new tests for `--progress`. tests/gui/win32.py: the clicks also operate if the window is not active.
+	* tests/valgrind.sh, tests/gprof.sh: operate on FreeBSD. gprof.sh stops with an error if there is no profile.
+	* The GTK program operates on FreeBSD 14.2. No change in its source was necessary.
+	* tests/gui/gtk.sh: operates without xvfb-run and without a D-Bus session, and finds the worker on FreeBSD.
+	* tests/gui/gtk.c: does not change the folder of the save dialog while GTK loads it.
 	* src/gui/progress.c: the percentage does not include the index tasks. tests/gui/win32.py has a test for this.
 
 2026-12-26  Ron Dilley  <ron@rondilley.com>

@@ -127,8 +127,9 @@ static const char *next_block(File *g, Job *j) {
     Stats *st = g->stat;
     for (;;) {
         if (!g->open) {
-            size_t r = fread(h, 1, FILE_HDR, g->in);
-            if (!r && g->files && !ferror(g->in)) { g->end = 1; return NULL; }
+            size_t r = source_read(h, FILE_HDR, g->in);
+            if (ferror(g->in)) return "cannot read the source";
+            if (!r && g->files) { g->end = 1; return NULL; }
             if (r != FILE_HDR || memcmp(h, lgm_magic, 8)) return g->files ? "unknown data after the end of the file" : "not a logami file";
             u32 maxt, maxd;
             const char *bad = file_header(h, &g->maxb, &maxt, &maxd);
@@ -138,7 +139,7 @@ static const char *next_block(File *g, Job *j) {
             g->big = maxd > g->maxd;
             dict_init(&g->d, maxt, g->big ? g->maxd : maxd); g->open = 1;
         }
-        size_t r = fread(h, 1, BLOCK_HDR, g->in);
+        size_t r = source_read(h, BLOCK_HDR, g->in);
         if (r != BLOCK_HDR) return ferror(g->in) ? "cannot read the source" : "the file is not complete";
         const char *why = block_header(h, g->maxb, j);
         if (why) return why;
@@ -150,7 +151,7 @@ static const char *next_block(File *g, Job *j) {
             if (!mem_room(&j->dec.q, &j->pay, (size_t)len + 1)) return too_much;
         }
         u8 *p = j->pay.p;
-        if (fread(p, 1, len, g->in) != len) return ferror(g->in) ? "cannot read the source" : "the file is not complete";
+        if (source_read(p, len, g->in) != len) return ferror(g->in) ? "cannot read the source" : "the file is not complete";
         if (j->paysum != checksum(p, len)) return "a block has damage";
         g->nb++;
         if (type == B_END) {
@@ -277,7 +278,11 @@ typedef struct {
     u8 *win; u64 wat; size_t wcap, wn;      /* the search window */
 } Rec;
 
-static size_t read_at(FILE *in, u64 at, void *p, size_t n) { return fseeko(in, (off_t)at, SEEK_SET) ? 0 : fread(p, 1, n, in); }
+static size_t read_at(FILE *in, u64 at, void *p, size_t n) {
+    if (fseeko(in, (off_t)at, SEEK_SET)) return 0;
+    __atomic_store_n(&source_at, at, __ATOMIC_RELAXED);
+    return source_read(p, n, in);
+}
 
 /* A limit for the work, so that a small hostile file cannot use much time. n: bytes. */
 static int permit(Rec *r, u64 n) { return (r->work += n) <= 64 * r->size + ((u64)1 << 30); }
@@ -289,7 +294,7 @@ static int read_block(Rec *r, u64 at) {
     r->j.dec.q.full = 0;
     if (!mem_room(&r->j.dec.q, &r->j.pay, (size_t)r->j.len + 1)) { drop(&r->j); if (!mem_room(&r->j.dec.q, &r->j.pay, (size_t)r->j.len + 1)) return 0; }
     u8 *p = r->j.pay.p;
-    return fread(p, 1, r->j.len, r->in) == r->j.len && checksum(p, r->j.len) == r->j.paysum;
+    return source_read(p, r->j.len, r->in) == r->j.len && checksum(p, r->j.len) == r->j.paysum;
 }
 /* Returns the bytes of the correct file header (48) or block header (64) at this place, or 0. */
 static u32 header_at(Rec *r, u64 at, u8 h[BLOCK_HDR]) {

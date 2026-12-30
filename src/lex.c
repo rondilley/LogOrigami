@@ -384,7 +384,7 @@ static u8 quote_state(const Tset *s, const Op *o, u32 i, u32 n) {
 void tmpl_quotes(Tset *s, Tmpl *t) {
     u8 st = Q_OUT; int ok = 1;
     t->quotes = 0;
-    for (Op *o = s->ops + t->op, *e = o + t->nop; o < e; o++) {
+    if (t->nop) for (Op *o = s->ops + t->op, *e = o + t->nop; o < e; o++) {
         if (o->type != F_LIT) {
             o->quoted = st == Q_START;
             st = quote_step(st, 0);

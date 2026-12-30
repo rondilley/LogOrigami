@@ -270,7 +270,7 @@ static inline u32 step(const Term *t, Sets *k, u32 id, u8 c) {
     return likely(to != NEW) ? to : set_step(t, k, id, t->cls[c]);
 }
 static u32 steps(const Term *t, Sets *k, u32 id, const u8 *p, size_t n) {
-    for (const u8 *e = p + n; p < e && id; p++) id = step(t, k, id, *p);
+    for (; n && id; n--) id = step(t, k, id, *p++);
     return id;
 }
 static void sets_init(const Term *t, Sets *k) { Set f = { { 0 } }; set_add(&f, FINAL); set_id(t, k, f); set_id(t, k, t->start); }
@@ -886,7 +886,7 @@ static void end_block(Search *g, const char *why) {
 
 /* The lines of the summary: a selected row, or all of them. */
 static void count_row(Search *g, u32 t, u64 row) {
-    const Local *l = (Local *)g->j.dec.loc.p + t; Tally one = { 1, 0, 0 };
+    const Local *l = t ? (Local *)g->j.dec.loc.p + t : NULL; Tally one = { 1, 0, 0 };
     if (t && l->t->lt >= 0) one.first = one.last = (i64)l->v[(size_t)l->cnt * (u32)l->t->lt + row];
     tally_add((Tally *)g->tally.p + t, &one);
 }
@@ -974,7 +974,7 @@ static const char *select_lines(Search *g, Look *q, int hit, int strings, u8 *wh
     if (!all) return NULL;
     if ((why = part_fields(p, what))) return why;
     const Column *k = p->cols.p; const Op *ops = d->k.ts.ops;
-    for (const Column *e = k + p->ncol; k < e; k++) if (part_wants(p, k, what[k->tmpl])) {
+    if (p->ncol) for (const Column *e = k + p->ncol; k < e; k++) if (part_wants(p, k, what[k->tmpl])) {
         const u64 *x = (u64 *)d->val.p + k->at, row0 = loc[k->tmpl].row0;
         if (k->ty != F_STR) {
             if (!has_value(t, ops + k->op)) continue;
@@ -1325,10 +1325,10 @@ static void all_blocks(Search *g) {
 /* ---- one block after the other ---- */
 static const char *read_block(Search *g, u32 maxb) {
     u8 b[BLOCK_HDR]; Job *j = &g->j; FILE *in = g->h->in; const char *why;
-    if (fread(b, 1, BLOCK_HDR, in) != BLOCK_HDR) return ferror(in) ? no_read : not_complete;
+    if (source_read(b, BLOCK_HDR, in) != BLOCK_HDR) return ferror(in) ? no_read : not_complete;
     if ((why = block_header(b, maxb, j))) return why;
     if (!mem_room(&j->dec.q, &j->pay, (size_t)j->len + 1)) return no_memory;
-    if (fread(j->pay.p, 1, j->len, in) != j->len) return ferror(in) ? no_read : not_complete;
+    if (source_read(j->pay.p, j->len, in) != j->len) return ferror(in) ? no_read : not_complete;
     return j->paysum == checksum(j->pay.p, j->len) ? NULL : "a block has damage";
 }
 
@@ -1471,7 +1471,7 @@ static const char *use_index(Search *g) {
 static const char *one_file(Search *g, int first, int *more) {
     u8 b[FILE_HDR]; u32 maxt, maxd; const char *why;
     Shared *h = g->h; Job *j = &g->j;
-    const size_t r = fread(b, 1, FILE_HDR, h->in);
+    const size_t r = source_read(b, FILE_HDR, h->in);
     if (!r && !first && !ferror(h->in)) { *more = 0; return NULL; }
     if (r != FILE_HDR || memcmp(b, lgm_magic, 8)) return first ? "not a logami file" : "unknown data after the end of the file";
     if ((why = file_header(b, &h->maxb, &maxt, &maxd))) return why;
