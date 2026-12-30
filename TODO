@@ -3,10 +3,9 @@ logami TODO
 
 Short-term:
 -----------
-* Test version 0.2.0 on macOS and FreeBSD, also with "make search-check"
+* Test version 0.2.0 on FreeBSD, also with "make search-check"
 
-* Graphical program: test the GTK windows on FreeBSD, then make windows for
-  macOS (Cocoa).
+* Graphical program: test the GTK windows on FreeBSD.
   The part for all systems is src/gui/job.c. Refer to docs/GUI.md.
 
 Long-term:

@@ -1,5 +1,5 @@
 # Builds for development: sanitizers, fuzz programs, valgrind, gprof. To install, use ./configure and make.
-# usage: make -f maint.mk [all | check-full | search-check | gui-check (Windows) | gtk-check | valgrind | gprof | fuzz | clean]
+# usage: make -f maint.mk [all | check-full | search-check | gui-check (Windows) | gtk-check | mac-check | valgrind | gprof | fuzz | clean]
 CC ?= cc
 CLANG ?= clang
 CFLAGS ?= -O3 -g
@@ -25,6 +25,8 @@ LDFLAGS += -static
 RES = $(B)/logami-res.o
 EXE = .exe
 GUI = $(B)/logami-gui.exe
+else ifeq (Darwin,$(shell uname -s))
+GUI = $(B)/logami.app
 else ifeq (yes,$(shell command -v glib-compile-resources >/dev/null 2>&1 && pkg-config --exists 'gtk4 >= 4.12' 2>/dev/null && echo yes))
 GUI = $(B)/logami-gui
 endif
@@ -79,6 +81,25 @@ $(B)/gtk-test: tests/gui/gtk.c $(OBJ) $(filter-out %/main_gtk.o,$(GTK_OBJ)) $(ZO
 	$(CC) $(STD) $(WARN) -pthread $(CFLAGS) $(LTO) $(LDFLAGS) $(GTK_CFLAGS) -o $@ $^ $(ZLIB) $(GTK_LIBS)
 gtk-check: $(B)/logami $(B)/logami-gui $(B)/gtk-test
 	sh tests/gui/gtk.sh $(B)/gtk-test $(B)/logami-gui $(B)/logami $(B)/gtk-check-$$(date +%Y%m%d-%H%M%S)
+
+# The graphical program for macOS, with Cocoa: logami.app. The logo is in the program file.
+MAC_LINK = -framework Cocoa -framework UniformTypeIdentifiers -Wl,-sectcreate,__DATA,__logo,docs/images/LogOrigami_Logo_BW.jpeg
+MAC_OBJ = $(patsubst src/gui/%,$(B)/gui/%.o,$(wildcard src/gui/mac/*.m) src/gui/mac/child.c src/gui/job.c src/gui/worker.c)
+$(B)/logami.app: $(OBJ) $(MAC_OBJ) $(ZOBJ) src/gui/mac/bundle.sh src/gui/mac/Info.plist src/gui/logami.icns docs/images/LogOrigami_Logo_BW.jpeg
+	$(CC) -pthread $(CFLAGS) $(LTO) $(LDFLAGS) -o $(B)/logami-gui $(OBJ) $(MAC_OBJ) $(ZOBJ) $(ZLIB) $(MAC_LINK)
+	sh src/gui/mac/bundle.sh $(B)/logami-gui $@ $(VERSION) src/gui
+$(B)/gui/mac/%.o: src/gui/mac/% src/gui/mac/mac.h src/gui/job.h maint.mk m4/version.m4
+	@mkdir -p $(@D)
+	$(CC) $(STD) $(WARN) $(CFLAGS) $(LTO) $(if $(filter %.m,$<),-fobjc-arc) -c -o $@ $<
+$(B)/gui/%.c.o: src/gui/%.c src/gui/job.h src/main.c src/lgm.h src/win.h maint.mk m4/version.m4
+	@mkdir -p $(@D)
+	$(CC) $(STD) $(WARN) $(CFLAGS) $(LTO) -c -o $@ $<
+
+# The test of the Cocoa program. The windows open on the screen. Each run uses a new folder in build/ and deletes nothing: it keeps a log of 500 MB.
+$(B)/mac-test: tests/gui/mac.m $(OBJ) $(filter-out %/main_mac.m.o,$(MAC_OBJ)) $(ZOBJ)
+	$(CC) $(STD) $(WARN) -fobjc-arc -pthread $(CFLAGS) $(LTO) $(LDFLAGS) -o $@ $^ $(ZLIB) $(MAC_LINK)
+mac-check: $(B)/logami $(B)/logami.app $(B)/mac-test
+	sh tests/gui/mac.sh $(B)/mac-test $(B)/logami.app $(B)/logami $(B)/mac-check-$$(date +%Y%m%d-%H%M%S)
 
 # The two tests of the graphical program for Windows, at the same time. Each run uses a new folder in build/ and deletes nothing.
 $(B)/explorer-test.exe: tests/gui/explorer.c $(OBJ) $(filter-out %/main_win.o,$(GUI_OBJ)) $(ZOBJ)
@@ -138,7 +159,7 @@ search-check: $(B)/logami$(EXE) $(B)/search-san $(B)/search-tsan $(B)/cover-inde
 
 clean:
 	rm -rf $(B)/logami$(EXE) $(B)/logami-san $(B)/logami-tsan $(B)/logami-prof $(B)/fuzz-* $(B)/zstd $(B)/*.o
-.PHONY: all check-full search-check gui-check gtk-check clean valgrind gprof fuzz
+.PHONY: all check-full search-check gui-check gtk-check mac-check clean valgrind gprof fuzz
 
 $(B)/stages: tests/bench/stages.c $(SRC:%=src/%.c) src/lgm.h $(ZOBJ)
 	$(CC) $(STD) $(CFLAGS) -o $@ $< $(filter-out src/enc.c,$(SRC:%=src/%.c)) $(ZOBJ) $(ZLIB)

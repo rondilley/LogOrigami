@@ -6,9 +6,9 @@ The comparison with other template compressors started on Windows and was comple
 
 ## State on 2026-12-29: start here
 
-The search and the index are complete on Windows and Linux. The tests on macOS and FreeBSD are open. Known templates are on hold, and there is no code for them.
+The search and the index are complete on Windows, Linux, and macOS. The tests on FreeBSD are open. Known templates are on hold, and there is no code for them.
 
-**The graphical program.** `logami-gui` operates on Windows and Linux. The windows for macOS are open. `docs/GUI.md` gives its functions, design, and tests. `make -f maint.mk gui-check` does its tests on Windows, and `make -f maint.mk gtk-check` does them on Linux.
+**The graphical program.** `logami-gui` operates on Windows, Linux, and macOS. `docs/GUI.md` gives its functions, design, and tests. `make -f maint.mk gui-check` does its tests on Windows, and `make -f maint.mk gtk-check` does them on Linux. `make -f maint.mk mac-check` does them on macOS.
 
 Results on Windows 11, 2026-12-29, with the source after commit `6c98052`:
 
@@ -41,9 +41,32 @@ These points are open:
 - `src/gui/progress.c` (Windows) has a correction: the percentage does not include the index tasks. Start `make -f maint.mk gui-check` on Windows, because this change had only a compile check on Linux. The new test `t_percent()` in `tests/gui/win32.py` examines the percentage, and it did not run at this time.
 - On Windows, the first lines of a file can be more than 10,000, because the program stops only at the end of a data block.
 
+### The graphical program for macOS (Cocoa)
+
+The files are in `src/gui/mac/`, and `docs/GUI.md` gives the design. The build makes `logami.app`. The source files for Windows and Linux did not change.
+
+Results on macOS 27.3 with an Apple processor, 2026-12-29:
+
+| Test | Result |
+|---|---|
+| `tests/cli.sh` | 185 of 185 |
+| `mac-check` | 88 of 88 tests of the windows, and all tests of the start and the end |
+| The tests of the windows with the address and undefined behavior sanitizers | No errors in the program |
+| `search-check`, 60 seconds for each random or fuzz test | 7 of 7 `ok` |
+| `check-full` | 52 of 52 files |
+| Checksums in the table below | The same as on Windows and Linux, 6 of 6 |
+| `make install`, `make uninstall`, and `make distcheck` in a clean copy | Satisfactory |
+
+These points are open:
+
+- No person did a test of the file dialogs, the movement of files with the mouse, and the keys of the menu. The test replaces the file dialogs, and it uses only three keys.
+- No test ran on a processor from Intel, or on an older version of macOS.
+- `configure.ac` and `Makefile.am` changed. The build on Windows and Linux did not run after this change.
+- `logami.app` has no certificate from Apple. To give a copy to other persons, a certificate and a check by Apple are necessary.
+
 **A clone is sufficient.** The build and the tests do not use files from `research/` or `tasks/`, which are not in git. The random test of the search is `tests/search/random_search.c`. Do not put a file that the build or a test uses in `research/`.
 
-On macOS and FreeBSD, start these commands in this sequence. The section "Build and test" gives the limits of each system.
+On FreeBSD, start these commands in this sequence. The section "Build and test" gives the limits of each system.
 
 ```
 make -s -f maint.mk -j8 all
@@ -128,6 +151,7 @@ Five external AIs and seven analysis tools examined the source. The report is `.
 | `src/gui/job.c`, `src/gui/worker.c` | Graphical program: the part for all systems |
 | `src/gui/*.c` (the other files) | Graphical program: the windows for Windows |
 | `src/gui/gtk/` | Graphical program: the windows for Linux, with GTK 4 |
+| `src/gui/mac/` | Graphical program: the windows for macOS, with Cocoa |
 | `src/logami.rc`, `src/logami.manifest` | Windows: UTF-8 file names and long paths |
 
 Two rules apply to each change of the encoder:
@@ -143,6 +167,7 @@ Two rules apply to each change of the encoder:
 | `make -f maint.mk check-full` | Lossless test of the sample logs and the test corpus, also with sanitizers |
 | `tests/cli.sh` | 185 command line tests |
 | `make -f maint.mk gtk-check` | Test of the graphical program on Linux. GTK 4 and `xvfb` must be on the system. |
+| `make -f maint.mk mac-check` | Test of the graphical program on macOS. The windows open on the screen. |
 | `make -f maint.mk gui-check` | Test of the graphical program on Windows |
 | `make -f maint.mk search-check` | The search and the index with sanitizers, with synthetic data. clang and Python 3 must be on the system, but not libFuzzer. |
 | `make -f maint.mk fuzz` | Fuzz tests |
@@ -177,16 +202,16 @@ On Windows 11 (x86_64, MSYS2 UCRT64, gcc 14.2.0), the tests of version 0.1.0 gav
 
 ## Open work
 
-Version 0.2.0 does not include this work. The first four items are the most important, because the tests of the last changes ran only on Linux and Windows.
+Version 0.2.0 does not include this work. The first four items are the most important, because the tests of the last changes did not run on FreeBSD.
 
-1. Tests of time layouts 6 and 7 on macOS and FreeBSD. The Windows and Linux tests are complete.
-2. Tests of the field types SIZE and UUID, time layouts 8 and 9, and the streams for fractions and sequence numbers on macOS and FreeBSD. The Windows and Linux tests are complete.
-3. Tests of quoted text as one string on macOS and FreeBSD. The output must be the same as on Linux. The Windows and Linux tests are complete.
-4. Tests of the changes from the second review on macOS and FreeBSD. The Windows and Linux tests are complete. `mem_init()` and the SSE2 code have an effect only on some systems.
+1. Tests of time layouts 6 and 7 on FreeBSD. The Windows, Linux, and macOS tests are complete.
+2. Tests of the field types SIZE and UUID, time layouts 8 and 9, and the streams for fractions and sequence numbers on FreeBSD. The Windows, Linux, and macOS tests are complete.
+3. Tests of quoted text as one string on FreeBSD. The output must be the same as on Linux. The Windows, Linux, and macOS tests are complete.
+4. Tests of the changes from the second review on FreeBSD. The Windows, Linux, and macOS tests are complete. `mem_init()` and the SSE2 code have an effect only on some systems.
 5. A test with web logs from other servers. The change for quoted text used only the logs in `background/`.
 6. Comparison of the state machine with a version that uses only a table.
 
-Version 0.2.0 includes the search and the index. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows and Linux: start `make -f maint.mk search-check` on macOS and FreeBSD.
+Version 0.2.0 includes the search and the index. The design is in `docs/INDEX-PLAN.md`. Steps 1 to 6 and step 8 (a log of 100 GB on a disk) are complete. Step 7 (hostile files, and the four systems) is complete on Windows, Linux, and macOS: start `make -f maint.mk search-check` on FreeBSD.
 
 The parts are: the reference program (`tests/search/`), the search with threads (`src/search.c`), the index file (`src/index.c`), and the decode of only the necessary values (`src/part.c`).
 

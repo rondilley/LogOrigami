@@ -15,6 +15,10 @@
 	* Added logami-gui for Linux, with GTK 4.12 or a subsequent version: src/gui/gtk/, a .desktop file, and a file type for .lgm.
 	* configure: added --with-gui and --without-gui. Without GTK, the build makes only logami.
 	* Added "make -f maint.mk gtk-check", the test of the GTK program.
+	* Added logami.app for macOS, with Cocoa: src/gui/mac/, src/gui/logami.icns, and the rules in Makefile.am and maint.mk.
+	* logami.1.in, docs/GUI.md, docs/INDEX-PLAN.md: the graphical program, its keys on macOS, and the results on macOS.
+	* Added "make -f maint.mk mac-check", the test of the Cocoa program.
+	* tests/cli.sh: three awk programs and one test of a line count now operate with the awk and wc of macOS.
 	* src/gui/progress.c: the percentage does not include the index tasks. tests/gui/win32.py has a test for this.
 
 2026-12-26  Ron Dilley  <ron@rondilley.com>

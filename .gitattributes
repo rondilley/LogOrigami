@@ -18,4 +18,5 @@
 *.zst           binary
 *.zip           binary
 *.png           binary
+*.icns          binary
 *.pdf           binary

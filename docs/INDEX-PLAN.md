@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-28. **Status:** the owner agreed with the design on 2026-12-29.
 
-Steps 1 to 6 and step 8 are complete. Step 7 is complete on Windows and Linux. The tests on macOS and FreeBSD are open. Step 3 is at its gate for only some blocks. Refer to "Results of the steps".
+Steps 1 to 6 and step 8 are complete. Step 7 is complete on Windows, Linux, and macOS. The tests on FreeBSD are open. Step 3 is at its gate for only some blocks. Refer to "Results of the steps".
 
 **Goal:** answer a question about compressed logs at more than 100 GB of source text each second on one computer, and write only the lines that agree.
 
@@ -415,7 +415,7 @@ The last log is above 2%, because it is a bad case: almost each address is only 
 
 In the random logs, the index rejected 26% of the blocks. Four intentional errors in the index code were all found.
 
-**Step 7, hostile files and the four systems:** the gate is no sanitizer errors. **The step is complete on Windows and Linux, but not on macOS and FreeBSD.** The sanitizers of clang ran on Linux. They did not run on Windows, because that computer has no clang, and WSL does not start.
+**Step 7, hostile files and the four systems:** the gate is no sanitizer errors. **The step is complete on Windows, Linux, and macOS, but not on FreeBSD.** The sanitizers of clang ran on Linux and macOS. They did not run on Windows, because that computer has no clang, and WSL does not start.
 
 On Windows, three other tools did a part of the work of the sanitizers:
 
@@ -463,7 +463,19 @@ Most fuzz runs were before the two corrections on Windows. After the last of the
 
 The thread sanitizer found no data races. These tests also do the Linux and sanitizer work that is "not done" in the text of steps 2 to 5. The checksums of three `.lgm` files and their indexes are the same on Linux and Windows. `HANDOFF.md` has these values.
 
-**To complete step 7,** start these commands on macOS and FreeBSD:
+| Test on macOS 27.3 with an Apple processor, 2026-12-29, no errors | Quantity |
+|---|---|
+| `search-check`: random logs with the address and undefined behavior sanitizers | 3,290 searches |
+| `search-check`: random logs with the thread sanitizer | 1,890 searches |
+| `search-check`: fuzz test of a hostile index | 8,746 runs |
+| `search-check`: fuzz test of the decoder, the search, and the maker of the index | 80,948 runs |
+| `search-check`: examples and random logs, compared with the reference | 13,977 |
+| `check-full`: lossless, and the search with the sanitizers | 52 of 52 files |
+| Command line tests | 185 of 185 |
+
+The three `.lgm` files and their indexes also have the same checksums on macOS. libFuzzer and `valgrind` did not run there, because they are not available with the tools from Apple.
+
+**To complete step 7,** start these commands on FreeBSD:
 
 ```
 make -s -f maint.mk -j8 all

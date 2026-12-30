@@ -60,6 +60,39 @@ mime_DATA = src/gui/gtk/com.rondilley.logami.xml
 icondir = $(datadir)/icons/hicolor/256x256/apps
 icon_DATA = src/gui/gtk/com.rondilley.logami.png
 endif
+if MACOS
+# macOS: automake compiles the C files, and the rule .m.o compiles the Objective-C files. "make install appsdir=/Applications" is also possible.
+noinst_PROGRAMS = logami-gui
+logami_gui_SOURCES = src/gui/mac/child.c src/gui/job.c src/gui/worker.c \
+  src/gui/job.h src/gui/mac/mac.h src/enc.c src/dec.c src/file.c src/index.c src/part.c src/search.c src/lex.c src/lgtime.c src/tset.c src/util.c src/lgm.h src/win.c src/win.h
+logami_gui_CFLAGS = $(AM_CFLAGS) $(WARN) $(LTO_CFLAGS)
+logami_gui_LDFLAGS = $(HARDEN_LDFLAGS) -framework Cocoa -framework UniformTypeIdentifiers -Wl,-sectcreate,__DATA,__logo,$(srcdir)/docs/images/LogOrigami_Logo_BW.jpeg
+MAC_OBJ = src/gui/mac/app.o src/gui/mac/dialogs.o src/gui/mac/find.o src/gui/mac/main_mac.o src/gui/mac/main_window.o src/gui/mac/progress.o src/gui/mac/util.o src/gui/mac/view.o
+logami_gui_LDADD = $(MAC_OBJ) $(ZSTD_LINK) $(ZSTD_LIBS)
+logami_gui_DEPENDENCIES = $(MAC_OBJ) $(ZSTD_LINK) docs/images/LogOrigami_Logo_BW.jpeg
+$(MAC_OBJ): src/gui/mac/mac.h src/gui/job.h config.status
+MAC_BUNDLE = sh $(srcdir)/src/gui/mac/bundle.sh logami-gui
+all-local: logami.app
+logami.app: logami-gui src/gui/mac/bundle.sh src/gui/mac/Info.plist src/gui/logami.icns
+	$(AM_V_GEN)$(MAC_BUNDLE) $@ $(VERSION) $(srcdir)/src/gui
+appsdir = $(prefix)/Applications
+install-exec-local: logami.app
+	$(MKDIR_P) "$(DESTDIR)$(appsdir)" "$(DESTDIR)$(bindir)"
+	$(MAC_BUNDLE) "$(DESTDIR)$(appsdir)/logami.app" $(VERSION) $(srcdir)/src/gui
+	ln -sfn "$(appsdir)/logami.app/Contents/MacOS/logami-gui" "$(DESTDIR)$(bindir)/logami-gui"
+# Only files with a known name, below the current folder
+MAC_REMOVE = rm -f logami.app/Contents/MacOS/logami-gui logami.app/Contents/Resources/logami.icns logami.app/Contents/_CodeSignature/CodeResources logami.app/Contents/Info.plist && \
+  { test ! -d logami.app || rmdir logami.app/Contents/MacOS logami.app/Contents/Resources logami.app/Contents/_CodeSignature logami.app/Contents logami.app; }
+uninstall-local:
+	if cd "$(DESTDIR)$(appsdir)"; then $(MAC_REMOVE); fi
+	if cd "$(DESTDIR)$(bindir)"; then rm -f logami-gui; fi
+clean-local:
+	$(MAC_REMOVE)
+	rm -f src/gui/mac/app.o src/gui/mac/dialogs.o src/gui/mac/find.o src/gui/mac/main_mac.o src/gui/mac/main_window.o src/gui/mac/progress.o src/gui/mac/util.o src/gui/mac/view.o
+endif
+SUFFIXES = .m
+.m.o:
+	$(AM_V_CC)$(MKDIR_P) $(@D) && $(CC) $(DEFS) $(CPPFLAGS) $(AM_CFLAGS) $(WARN) $(LTO_CFLAGS) $(CFLAGS) -fobjc-arc -c -o $@ $<
 src/gui/gtk/resources.c: src/gui/gtk/logami-gui.gresource.xml src/gui/logami.png docs/images/LogOrigami_Logo_BW.jpeg
 	$(AM_V_GEN)$(MKDIR_P) src/gui/gtk && $(GLIB_COMPILE_RESOURCES) --generate-source --sourcedir=$(srcdir) --target=$@ $(srcdir)/src/gui/gtk/logami-gui.gresource.xml
 src/gui/gtk/com.rondilley.logami.png: src/gui/logami.png
@@ -148,6 +181,7 @@ FORMAT1 = tests/format1/related_columns.lgm tests/format1/related_ipv6.lgm tests
   tests/format1/times.lgm tests/format1/sizes.lgm tests/format1/fractions.lgm tests/format1/sequence.lgm tests/format1/uuids.lgm
 EXTRA_DIST = bootstrap m4/version.m4 LICENSE README.md docs/images/LogOrigami_Logo_BW.jpeg docs/images/LogOrigami_Logo_Text.jpeg TODO maint.mk logami.1.in src/logami.rc src/logami.manifest \
   src/gui/logami-gui.rc src/gui/logami-gui.manifest src/gui/logami.ico src/gui/icon.py src/gui/logami.png tests/gui/win32.py tests/gui/explorer.c tests/gui/gtk.c tests/gui/gtk.sh \
+  src/gui/logami.icns src/gui/mac/mac.h src/gui/mac/app.m src/gui/mac/dialogs.m src/gui/mac/find.m src/gui/mac/main_mac.m src/gui/mac/main_window.m src/gui/mac/progress.m src/gui/mac/util.m src/gui/mac/view.m src/gui/mac/Info.plist src/gui/mac/bundle.sh tests/gui/mac.m tests/gui/mac.sh \
   src/gui/gtk/logami-gui.gresource.xml src/gui/gtk/com.rondilley.logami.desktop src/gui/gtk/com.rondilley.logami.xml \
   third_party/zstd/LICENSE third_party/zstd/ORIGIN tests/system.sh tests/cli.sh tests/check.sh tests/valgrind.sh tests/gprof.sh \
   tests/fuzz/roundtrip.c tests/fuzz/decode.c tests/fuzz/index.c tests/fuzz/seeds.c tests/fuzz/cover_fuzz.c tests/search/README.md tests/search/random_search.c tests/search/check.sh tests/search/reference.py tests/search/examples.py tests/search/examples.txt tests/bench/bench.py tests/bench/compare.py tests/bench/compare_setup.sh docs/COMPARISON.md tests/bench/stages.c tests/bench/system_bench.sh tests/bench/bench_tool.c docs/benchmarks/README.md \

@@ -6,7 +6,7 @@
 
 by Ron Dilley <ron@rondilley.com>
 
-logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C. On Windows and Linux, there is also a graphical program, `logami-gui`. Refer to [docs/GUI.md](docs/GUI.md).
+logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C. On Windows, Linux, and macOS, there is also a graphical program, `logami-gui`. Refer to [docs/GUI.md](docs/GUI.md).
 
 Logs contain the same text again and again. logami finds the constant text of each line (the template) one time. It stores the times, numbers, and addresses as integers, in columns. If a log has many different quoted texts, as web logs do, it stores each different text one time. Then it compresses the columns with zstd, which is part of the program.
 
@@ -55,7 +55,7 @@ The logs above also had a part in the development of logami. For results on othe
 
 The file format is version 1 (refer to `docs/FORMAT.md`). Each subsequent version of logami must read it. The version of the program is 0.2.0 (2026-12-29). It adds the search and the index. `NEWS` shows the contents of each version.
 
-The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. In those tests, the compressed files were the same on the four systems. After that, the program changed. The tests of the last changes ran on Linux and on Windows 11, and the compressed files were the same on the two systems. They did not run on FreeBSD and macOS.
+The tests ran on Linux, on FreeBSD 14.2, on Windows 11, and on macOS with an Apple processor. In those tests, the compressed files were the same on the four systems. After that, the program changed. The tests of the last changes ran on Linux, on Windows 11, and on macOS. The compressed files were the same on the three systems. They did not run on FreeBSD.
 
 ## Install
 
@@ -80,7 +80,7 @@ To always use the source, run `./bootstrap --bundled-zstd`. This is necessary fo
 
 If the zstd library is not version 1.5.7, the compressed files can have different bytes. All versions of logami can read them.
 
-The build finds the system and makes the program for it: `logami.exe` and `logami-gui.exe` on Windows, and `logami` on Linux, BSD, and macOS. On Linux, it also makes `logami-gui` if GTK 4.12 or a subsequent version is there. On Debian and Ubuntu, install the package `libgtk-4-dev`.
+The build finds the system and makes the program for it: `logami.exe` and `logami-gui.exe` on Windows, and `logami` on Linux, BSD, and macOS. On macOS, it also makes `logami.app`. On Linux, it also makes `logami-gui` if GTK 4.12 or a subsequent version is there. On Debian and Ubuntu, install the package `libgtk-4-dev`.
 
 If you copy the tree to a different system, run `./bootstrap` and `./configure` again. `configure` removes the compiled files of the previous system. If the autotools versions are the same on the two systems, `make` starts `configure` for you.
 
@@ -89,7 +89,7 @@ If you copy the tree to a different system, run `./bootstrap` and `./configure` 
 | `--prefix=DIR` | Installs below `DIR`. The default is `/usr/local`. |
 | `--enable-hardening` | Adds compiler and linker flags that help against attacks |
 | `--disable-lto` | Does not use link-time optimization |
-| `--without-gui` | Does not make the graphical program with GTK |
+| `--without-gui` | Does not make the graphical program on Linux and macOS |
 | `--with-system-zstd` | Uses the zstd library of the system, also if `third_party/zstd` is there |
 
 ### FreeBSD
@@ -155,6 +155,7 @@ make
 make check
 ```
 
+- `make` also builds the graphical program, `logami.app`. `make install` puts it in `/usr/local/Applications`. To use the usual folder, run `sudo make install appsdir=/Applications`.
 - `make check-full` operates with the compiler from Apple.
 - `make fuzz` must have a clang with libFuzzer. The compiler from Apple does not have it.
 - `make valgrind` and `make gprof` do not operate, because macOS does not have these programs. To find leaks, use `leaks --atExit -- ./logami -t FILE.lgm`.
@@ -202,6 +203,7 @@ These targets are for a source tree with the test logs in `samples/`. The logs a
 | `make check` | Command line tests. They make their own data. |
 | `make -f maint.mk gtk-check` | Linux: test of the graphical program. It must have GTK 4 and `xvfb`. |
 | `make -f maint.mk gui-check` | Windows: test of the graphical program |
+| `make -f maint.mk mac-check` | macOS: test of the graphical program |
 | `make check-full` | Lossless test of all sample logs, also with sanitizers (with clang) |
 | `make search-check` | The search and the index with sanitizers (with clang). It operates without `samples/`. |
 | `make fuzz` | Fuzz tests of the encoder, the decoder, and the index (with clang) |

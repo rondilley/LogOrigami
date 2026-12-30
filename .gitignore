@@ -24,6 +24,7 @@ build/
 /logami
 /logami.1
 /logami-gui
+/logami.app/
 /src/gui/gtk/resources.c
 /src/gui/gtk/com.rondilley.logami.png
 *.exe

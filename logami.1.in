@@ -209,6 +209,20 @@ Put two compressed files together:
 .TP
 Get all good text from a file with damage:
 .B logami \-\-recover \-o good.log damaged.lgm
+.SH GRAPHICAL PROGRAM
+.B logami\-gui
+has the same functions in windows. It is available for Windows, Linux, and macOS.
+On macOS, it is the program
+.BR logami.app .
+The build can omit it.
+.PP
+.B logami\-gui
+.RI [ FOLDER " | " FILE.lgm ]
+.PP
+With a folder, it shows the files of the folder. With a compressed file, it opens the search window.
+The compressed files are the same as those of
+.BR logami .
+The file GUI.md in the documentation of logami gives the details.
 .SH NOTES
 The file format is version 1. Each subsequent version of
 .B logami

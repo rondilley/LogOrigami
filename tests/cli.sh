@@ -121,7 +121,7 @@ for f in msec minus short; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $
 
 # One sequence number for the lines of all templates.
 awk 'BEGIN { n = 500000; for (i = 0; i < 9000; i++) { r = (r * 7919 + 12347) % 100003; n -= 1 + r % 3; w = r % 5
-    printf "%d %s\n", n, w == 0 ? "disk is full" : w == 1 ? "link up" : w == 2 ? "link down now" : w == 3 ? "fan 3 slow" : "user login failed" } }' > seq
+    printf "%d %s\n", n, (w == 0 ? "disk is full" : w == 1 ? "link up" : w == 2 ? "link down now" : w == 3 ? "fan 3 slow" : "user login failed") } }' > seq
 "$L" --verify -c seq > z && "$L" -dc z | cmp -s - seq; ok $? "sequence numbers: lossless"
 sed 's/^[0-9]* //' seq > noseq; "$L" -c noseq > y; [ $(($(wc -c < z) - $(wc -c < y))) -lt 3000 ]; ok $? "sequence numbers: less than 3 bits for each line"
 
@@ -146,7 +146,7 @@ for f in ip6 zeros; do "$L" --verify -c $f > z && "$L" -dc z | cmp -s - $f; ok $
 # The same large numbers in lines with different templates.
 awk 'function x() { r = (r * 7919 + 12347) % 1000003; return 100000 + r % 900000 }
     BEGIN { for (i = 0; i < 2000; i++) b[i] = x() x() x(); for (k = 0; k < 4; k++) for (i = 0; i < 2000; i++)
-    printf k == 0 ? "receive blk_%s\n" : k == 1 ? "blk_%s is added to the map\n" : k == 2 ? "block blk_%s received\n" : "served blk_%s ok\n", b[i] }' > far
+    printf (k == 0 ? "receive blk_%s\n" : k == 1 ? "blk_%s is added to the map\n" : k == 2 ? "block blk_%s received\n" : "served blk_%s ok\n"), b[i] }' > far
 "$L" --verify -c far > z && "$L" -dc z | cmp -s - far; ok $? "far links: lossless"
 [ "$(wc -c < z)" -lt 20000 ]; ok $? "far links: each large number is stored one time"
 
@@ -210,9 +210,9 @@ cp addr.lgm copy.lgm; echo text > copy.lgm.lgi; is 1 "--index: does not write ov
 is 0 "--search: a file that is not an index" "$L" --search 10.1.3.3 copy.lgm
 cmp -s out one && grep -q 'did not use it' err; ok $? "--search: it shows a message and finds the lines"
 cp star.lgm copy2.lgm; cp addr.lgm.lgi copy2.lgm.lgi; "$L" --search other copy2.lgm > out 2> err; [ "$(cat out)" = other ] && grep -q 'not from this file' err; ok $? "--search: the index of a different file"
-for i in 1 2; do awk -v v=$i 'BEGIN { for (i = 0; i < 200000; i++) printf "Dec 12 10:%02d:%02d gw app[%d]: open 10.9.%d.%d\n", i / 60 % 60, i % 60, i % 40, i == 70000 ? 9 : i % 4, i == 70000 ? v : 3 + i % 240 }' > same$i; "$L" same$i; done
+for i in 1 2; do awk -v v=$i 'BEGIN { for (i = 0; i < 200000; i++) printf "Dec 12 10:%02d:%02d gw app[%d]: open 10.9.%d.%d\n", i / 60 % 60, i % 60, i % 40, (i == 70000 ? 9 : i % 4), (i == 70000 ? v : 3 + i % 240) }' > same$i; "$L" same$i; done
 "$L" --index same1.lgm; cp same1.lgm.lgi same2.lgm.lgi; "$L" --search 10.9.9.2 same2.lgm > out 2> err
-[ "$(wc -c < same1.lgm)" = "$(wc -c < same2.lgm)" ] && [ "$(wc -l < out)" = 1 ] && grep -q 'not from this file' err; ok $? "--search: the index of a different file with the same size"
+[ "$(wc -c < same1.lgm)" = "$(wc -c < same2.lgm)" ] && [ "$(wc -l < out)" -eq 1 ] && grep -q 'not from this file' err; ok $? "--search: the index of a different file with the same size"
 is 1 "--index: two files end to end" "$L" --index two; [ ! -e two.lgi ]; ok $? "--index: no incomplete index"
 is 2 "--index with a pipe" "$L" --index < addr.lgm
 is 2 "--index with --search" "$L" --index --search 1.1.1.1 addr.lgm

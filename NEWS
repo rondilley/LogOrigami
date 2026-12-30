@@ -5,6 +5,11 @@ After version 0.2.0:
   index, and the search. Refer to docs/GUI.md.
 * logami-gui is the same graphical program for Linux, with GTK 4.12 or a
   subsequent version. `configure --without-gui` does not build it.
+* logami.app is the same graphical program for macOS, with Cocoa. `make install`
+  puts it in /usr/local/Applications. `make install appsdir=/Applications` uses
+  the usual folder.
+* The tests of the search and the index also ran on macOS. The tests on FreeBSD
+  are open.
 * `--progress` writes the position in the source file. A different program can
   read it.
 * logami.exe has an icon on Windows.
