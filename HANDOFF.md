@@ -8,6 +8,54 @@ The comparison with other template compressors started on Windows and was comple
 
 The search and the index are complete on Windows and Linux. The tests on macOS and FreeBSD are open. Known templates are on hold, and there is no code for them.
 
+**The graphical program.** `logami-gui.exe` is new and operates on Windows. The windows for the other systems are open. `docs/GUI.md` gives its functions, design, and tests. `make -f maint.mk gui-check` does its tests.
+
+Results on Windows 11, 2026-12-29, with the source after commit `6c98052`:
+
+| Test | Result |
+|---|---|
+| `tests/cli.sh` | 185 of 185 |
+| `tests/gui/win32.py` | 40 of 40 |
+| `tests/gui/explorer.c` | Satisfactory |
+| `make distcheck` in a clean copy | Satisfactory |
+
+### Next task: the graphical program for Linux (GTK)
+
+No GTK code is available at this time. The owner starts this work on Linux. The windows must have the same functions as the table in `docs/GUI.md`.
+
+**Before the start**
+
+- The Windows work is not in a commit. The new files are `docs/GUI.md`, `src/gui/`, and `tests/gui/`. A clone does not have them until the owner makes the commit.
+- On Windows, `bootstrap`, `tests/bench/compare.py`, and `tests/bench/compare_setup.sh` do not have the execute permission in the working tree. If the owner copies the tree, run `chmod +x` on these files.
+- If the owner copies the tree, run `./bootstrap` and `./configure` again on Linux. The file `logami` in the project folder is a Linux program from 2026-12-25.
+- Do the tests of the command line program first. `--progress` in `src/main.c` and its two tests ran only on Windows.
+
+**What is available**
+
+| File | Use on Linux |
+|---|---|
+| `src/gui/job.c`, `src/gui/job.h` | All of it: the selected values and their file, the command line of the worker, messages, file names, and result text. It has no Windows code, but no build on Linux was made. |
+| `src/gui/worker.c` | `logami_main()` is the command line program. Start the same program again with `--worker` as the first argument. |
+| `src/gui/logami.ico`, `src/gui/icon.py` | The icon. `icon.py` can also make a PNG file for the desktop. |
+| `docs/images/LogOrigami_Logo_BW.jpeg` | The logo for the About window. The owner wants this logo there. |
+| `src/gui/progress.c`, `find.c`, `main_window.c`, `dialogs.c` | Examples of the behavior. They are only for Windows. |
+
+**What is different on Linux**
+
+- Each system must supply `job_text_room()`. The text must not move, because one thread reads it while a different thread adds to it. On Linux, reserve the memory with `mmap()`.
+- Write each result to a temporary file in the same folder, and rename it at the end. Cancel must stop the worker and remove only that temporary file.
+- Pause can use `SIGSTOP` and `SIGCONT` for the worker.
+- The Explorer menu has no direct equivalent. A `.desktop` file and a MIME type for `.lgm` can open files.
+
+**Build**
+
+- `maint.mk` compiles all files of `src/gui/*.c` on Windows. Put the GTK files in a different folder, for example `src/gui/gtk/`, or change that line.
+- In `configure.ac`, find GTK with `pkg-config`. The command line program must build without GTK.
+- In `Makefile.am`, the target `logami-gui` is only for Windows. Its libraries and `-mwindows` must not go into the Linux build.
+- `gui-check` in `maint.mk` is only for Windows. The Linux program must have its own test, with the same comparison with the output of `logami`.
+
+**Decision for the owner:** GTK 4 or GTK 3. GTK 4 is the version with active development. FreeBSD must also have it.
+
 **A clone is sufficient.** The build and the tests do not use files from `research/` or `tasks/`, which are not in git. The random test of the search is `tests/search/random_search.c`. Do not put a file that the build or a test uses in `research/`.
 
 On macOS and FreeBSD, start these commands in this sequence. The section "Build and test" gives the limits of each system.
@@ -21,7 +69,7 @@ make -f maint.mk fuzz
 make -f maint.mk valgrind
 ```
 
-`tests/cli.sh` must show 183 of 183. `search-check` shows `ok` or `FAILED` for each of its seven tests.
+`tests/cli.sh` must show 185 of 185. `search-check` shows `ok` or `FAILED` for each of its seven tests.
 
 **Results on Linux, 2026-12-29.** The system was x86_64 with GCC 15.2.0, clang 21.1.8, and zstd 1.5.7. The source was commit `53a98e6` with the correction of `src/part.c` below. The files in `src/` were the same for all these tests:
 
@@ -104,7 +152,7 @@ Two rules apply to each change of the encoder:
 |---|---|
 | `make -s -f maint.mk -j16 all` | Development build, `build/SYSTEM/logami`. `sh tests/system.sh` shows SYSTEM, for example `linux-x86_64`. |
 | `make -f maint.mk check-full` | Lossless test of the sample logs and the test corpus, also with sanitizers |
-| `tests/cli.sh` | 183 command line tests |
+| `tests/cli.sh` | 185 command line tests |
 | `make -f maint.mk search-check` | The search and the index with sanitizers, with synthetic data. clang and Python 3 must be on the system, but not libFuzzer. |
 | `make -f maint.mk fuzz` | Fuzz tests |
 | `make -f maint.mk valgrind` | Memory errors and leaks. valgrind must be on the system. |

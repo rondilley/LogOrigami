@@ -1,3 +1,11 @@
+After version 0.2.0:
+
+* logami-gui.exe is a graphical program for Windows, in the form of 7-Zip. It
+  compresses, extracts, tests, recovers, indexes, and searches. Refer to
+  docs/GUI.md.
+* --progress writes the position in the source file, for other programs.
+* logami.exe has an icon on Windows.
+
 Version 0.2.0 (2026-12-29):
 
 * --search finds the lines with a word, a text, a number, or an address in

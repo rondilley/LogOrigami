@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -50,6 +51,7 @@ static const char usage[] =
     " It uses fewer threads if necessary.\n"
     "                      One block can use 7/16 of the limit.\n"
     "  -v, --verbose       show the ratio, the speed, and the memory. -v -v shows each stream.\n"
+    "      --progress      for other programs: write \"progress BYTES TOTAL\" to stderr, ten times each second\n"
     "      --verify        for debugging: decode each block and compare it with the source\n"
     "  -h, --help          show this text\n"
     "  -V, --version       show the version\n";
@@ -62,7 +64,7 @@ static const struct option longopt[] = {
     { "decompress", 0, NULL, 'd' }, { "test", 0, NULL, 't' }, { "stdout", 0, NULL, 'c' }, { "output", 1, NULL, 'o' },
     { "force", 0, NULL, 'f' }, { "keep", 0, NULL, 'k' }, { "fast", 0, NULL, '1' }, { "best", 0, NULL, '9' },
     { "threads", 1, NULL, 'T' }, { "memory", 1, NULL, 'M' }, { "verbose", 0, NULL, 'v' }, { "help", 0, NULL, 'h' }, { "version", 0, NULL, 'V' },
-    { "verify", 0, NULL, 'y' }, { "recover", 0, NULL, 'r' }, { "search", 1, NULL, 's' }, { "count", 0, NULL, 'n' }, { "index", 0, NULL, 'i' }, { "no-index", 0, NULL, 'I' }, { "summary", 0, NULL, 'u' },
+    { "verify", 0, NULL, 'y' }, { "progress", 0, NULL, 'p' }, { "recover", 0, NULL, 'r' }, { "search", 1, NULL, 's' }, { "count", 0, NULL, 'n' }, { "index", 0, NULL, 'i' }, { "no-index", 0, NULL, 'I' }, { "summary", 0, NULL, 'u' },
     { NULL, 0, NULL, 0 } };
 
 static double now(clockid_t c) { struct timespec t; clock_gettime(c, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
@@ -104,7 +106,7 @@ static void report(const char *name, const Stats *s, int decoded, int verbose, d
         if (s->sraw[i]) fprintf(stderr, "  %-18s %12llu %12llu %6.1f%%\n", sn[i], (unsigned long long)s->sraw[i], (unsigned long long)s->sz[i], 100.0 * (double)s->sz[i] / (double)s->out);
 }
 
-typedef struct { int dec, test, recover, index, no_index, to_stdout, force, verbose; const char *output; u64 mem; EncOpt enc; } Opt;
+typedef struct { int dec, test, recover, index, no_index, to_stdout, force, verbose, progress; const char *output; u64 mem; EncOpt enc; } Opt;
 
 static int fail(const char *name, const char *why) { fprintf(stderr, "logami: %s: %s\n", name, why); return 1; }
 
@@ -118,6 +120,46 @@ static int fail(const char *name, const char *why) { fprintf(stderr, "logami: %s
 static int cores(void) { long n = sys_cores(); return n < 1 ? 1 : n > THREADS_MAX ? THREADS_MAX : (int)n; }
 /* Half of the CPUs, because two of them are frequently one core. 8 at most, because of the memory. */
 static int default_threads(void) { int n = cores() / 2; return n < 1 ? 1 : n > 8 ? 8 : n; }
+
+/* --progress: a thread shows the position in the source file. The search reads by position on most systems, so it shows
+   only the start and the end. */
+typedef struct { FILE *in; u64 size; int on, stop; pthread_t id; pthread_mutex_t mu; pthread_cond_t cv; } Progress;
+static void show_progress(const Progress *p, int end) {
+#ifdef _WIN32
+    const long long at = _telli64(_fileno(p->in));
+#else
+    const long long at = (long long)lseek(fileno(p->in), 0, SEEK_CUR);
+#endif
+    fprintf(stderr, "progress %llu %llu\n", end ? (unsigned long long)p->size : at < 0 ? 0ull : (unsigned long long)at, (unsigned long long)p->size);
+    fflush(stderr);
+}
+static void *progress_thread(void *v) {
+    Progress *p = v;
+    pthread_mutex_lock(&p->mu);
+    while (!p->stop) {
+        struct timespec t;
+        show_progress(p, 0);
+        clock_gettime(CLOCK_REALTIME, &t);
+        if ((t.tv_nsec += 100000000) >= 1000000000) { t.tv_nsec -= 1000000000; t.tv_sec++; }
+        pthread_cond_timedwait(&p->cv, &p->mu, &t);
+    }
+    pthread_mutex_unlock(&p->mu);
+    return NULL;
+}
+static void progress_start(Progress *p, int want, FILE *in, u64 size) {
+    memset(p, 0, sizeof *p);
+    if (!want) return;
+    p->in = in; p->size = size;
+    pthread_mutex_init(&p->mu, NULL); pthread_cond_init(&p->cv, NULL);
+    p->on = !pthread_create(&p->id, NULL, progress_thread, p);
+}
+static void progress_end(Progress *p, int good) {
+    if (!p->on) return;
+    pthread_mutex_lock(&p->mu); p->stop = 1; pthread_cond_signal(&p->cv); pthread_mutex_unlock(&p->mu);
+    pthread_join(p->id, NULL);
+    pthread_mutex_destroy(&p->mu); pthread_cond_destroy(&p->cv);
+    if (good) show_progress(p, 1);
+}
 
 /* a is the status of the open source file in. */
 static int is_source(FILE *in, const struct stat *a, const char *dst) {
@@ -157,7 +199,7 @@ static int one(const char *name, const Opt *o) {
     const char *shown = std ? "stdin" : name, *dst = o->output;
     struct stat a, b;
     FILE *in = std ? stdin : fopen(name, "rb"), *out = NULL;
-    Stats st; FindStats f;
+    Stats st; FindStats f; Progress pr;
     if (!in) {
         int e = errno;                                     /* Windows cannot open a directory */
         return fail(shown, !stat(name, &a) && S_ISDIR(a.st_mode) ? "is a directory" : strerror(e));
@@ -188,7 +230,9 @@ static int one(const char *name, const Opt *o) {
     setvbuf(in, NULL, _IONBF, 0);                          /* the reads and writes are large */
     if (out) setvbuf(out, NULL, _IOFBF, 1 << 16);
     double t = o->verbose ? now(CLOCK_MONOTONIC) : 0, c = o->verbose ? now(CLOCK_PROCESS_CPUTIME_ID) : 0;
+    progress_start(&pr, o->progress, in, (u64)a.st_size);
     bad = o->index ? lgm_index(in, out, o->enc.threads, o->mem, INDEX_SHARE, &f, err) : o->recover ? lgm_recover(in, out, shown, o->mem, &st, err) : o->dec || o->test ? lgm_decompress(in, out, o->enc.threads, o->mem, &st, err) : lgm_compress(in, out, &o->enc, &st, err);
+    progress_end(&pr, !bad);
     if (bad) fail(shown, err);
     if (dst) {
         const int file = !fstat(fileno(out), &b) && S_ISREG(b.st_mode);   /* not a device */
@@ -216,7 +260,7 @@ close_in:
 static int search(const char *name, const Opt *o, Term *const *term, int terms, int show, int many) {
     const int std = !strcmp(name, "-");
     const char *shown = std ? "stdin" : name;
-    char err[256]; struct stat a; FindStats f;
+    char err[256]; struct stat a; FindStats f; Progress pr;
     FILE *in = std ? stdin : fopen(name, "rb");
     if (!in) {
         int e = errno;
@@ -227,6 +271,7 @@ static int search(const char *name, const Opt *o, Term *const *term, int terms, 
     if (std) _setmode(STDIN_FILENO, _O_BINARY);
     _setmode(STDOUT_FILENO, _O_BINARY);
 #endif
+    memset(&a, 0, sizeof a);
     if (!fstat(fileno(in), &a) && S_ISDIR(a.st_mode)) { fail(shown, "is a directory"); if (!std) fclose(in); return 2; }
     setvbuf(in, NULL, _IONBF, 0);
     char path[4096]; FILE *index = NULL;
@@ -236,7 +281,9 @@ static int search(const char *name, const Opt *o, Term *const *term, int terms, 
     }
     if (show == SHOW_SUMMARY && many) { printf("%s:\n", shown); }
     const double t = o->verbose ? now(CLOCK_MONOTONIC) : 0;
+    progress_start(&pr, o->progress, in, (u64)a.st_size);
     const int bad = lgm_search(in, show == SHOW_COUNT ? NULL : stdout, term, terms, show, o->enc.threads, o->mem, index, &f, err);
+    progress_end(&pr, !bad);
     if (index) { fclose(index); if (f.note) fprintf(stderr, "logami: %s: %s. The search did not use it.\n", path, f.note); }
     if (bad) fail(shown, err);
     else if (show == SHOW_COUNT) { if (many) printf("%s:", shown); printf("%llu\n", (unsigned long long)f.found); }
@@ -280,6 +327,7 @@ int main(int argc, char **argv) {
         break;
     }
     case 'y': o.enc.verify = 1; break;
+    case 'p': o.progress = 1; break;
     case 'r': o.recover = o.dec = 1; break;
     case 's':
         if (terms == TERMS) { fprintf(stderr, "logami: a maximum of %d --search is possible\n", TERMS); return 2; }

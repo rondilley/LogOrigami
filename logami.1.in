@@ -149,6 +149,13 @@ If a file needs more, logami stops with an error.
 Show the compression ratio, the speed, and the maximum memory on the standard error.
 If you use it two times during compression, it also shows the size of each data stream.
 .TP
+.B \-\-progress
+For other programs, for example the graphical program. Write the line
+.B progress
+.I BYTES TOTAL
+to stderr ten times each second. BYTES is the position in the source file.
+A search or an index shows only the start and the end.
+.TP
 .B \-\-verify
 For debugging. During compression, decode each block in memory and compare it with the source.
 If there is a difference, stop with an error. This makes the compression slower.

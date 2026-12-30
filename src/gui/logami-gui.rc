@@ -1,0 +1,202 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include <commctrl.h>
+#include "res.h"
+1 24 "logami-gui.manifest"
+IDI_APP ICON "logami.ico"
+IDR_LOGO RCDATA "../../docs/images/LogOrigami_Logo_BW.jpeg"
+
+IDR_MAIN MENU
+BEGIN
+  POPUP "&File"
+  BEGIN
+    MENUITEM "&Open\tEnter", CMD_OPEN
+    MENUITEM "Open &folder...\tCtrl+O", CMD_BROWSE
+    MENUITEM SEPARATOR
+    MENUITEM "&Compress...\tCtrl+N", CMD_COMPRESS
+    MENUITEM "&Extract...\tCtrl+E", CMD_EXTRACT
+    MENUITEM "Extract &here", CMD_EXTRACT_HERE
+    MENUITEM "&Test\tCtrl+T", CMD_TEST
+    MENUITEM SEPARATOR
+    MENUITEM "&Delete\tDel", CMD_DELETE
+    MENUITEM "Copy &path\tCtrl+Shift+C", CMD_COPY_PATH
+    MENUITEM "&Properties\tAlt+Enter", CMD_INFO
+    MENUITEM SEPARATOR
+    MENUITEM "E&xit\tAlt+F4", CMD_EXIT
+  END
+  POPUP "&View"
+  BEGIN
+    MENUITEM "&Up\tBackspace", CMD_UP
+    MENUITEM "&Refresh\tF5", CMD_REFRESH
+    MENUITEM "Select &all\tCtrl+A", CMD_ALL
+  END
+  POPUP "&Tools"
+  BEGIN
+    MENUITEM "&Search...\tCtrl+F", CMD_SEARCH
+    MENUITEM "Make &index\tCtrl+I", CMD_INDEX
+    MENUITEM "&Recover a damaged file...", CMD_RECOVER
+    MENUITEM SEPARATOR
+    MENUITEM "&Options...", CMD_OPTIONS
+  END
+  POPUP "&Help"
+  BEGIN
+    MENUITEM "&About logami", CMD_ABOUT
+  END
+END
+
+IDR_MAIN ACCELERATORS
+BEGIN
+  "O", CMD_BROWSE, VIRTKEY, CONTROL
+  "N", CMD_COMPRESS, VIRTKEY, CONTROL
+  "E", CMD_EXTRACT, VIRTKEY, CONTROL
+  "T", CMD_TEST, VIRTKEY, CONTROL
+  "F", CMD_SEARCH, VIRTKEY, CONTROL
+  "I", CMD_INDEX, VIRTKEY, CONTROL
+  "L", CMD_ADDRESS, VIRTKEY, CONTROL
+  "C", CMD_COPY_PATH, VIRTKEY, CONTROL, SHIFT
+  VK_RETURN, CMD_INFO, VIRTKEY, ALT
+  VK_F5, CMD_REFRESH, VIRTKEY
+END
+
+#define DLG DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+#define WND DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN
+
+IDD_COMPRESS DIALOGEX 0, 0, 330, 212
+STYLE DLG
+CAPTION "Compress"
+FONT 9, "Segoe UI"
+BEGIN
+  LTEXT "", IDC_FILES, 10, 10, 310, 10, SS_PATHELLIPSIS | SS_NOPREFIX
+  LTEXT "&Write to:", IDC_OUT_LABEL, 10, 28, 310, 9
+  EDITTEXT IDC_OUT, 10, 39, 252, 14, ES_AUTOHSCROLL
+  PUSHBUTTON "&Browse...", IDC_BROWSE, 268, 39, 52, 14
+  LTEXT "&Level:", -1, 10, 64, 70, 9
+  COMBOBOX IDC_LEVEL, 82, 62, 118, 150, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+  LTEXT "", IDC_LEVEL_HELP, 206, 64, 114, 18, SS_NOPREFIX
+  LTEXT "&Threads:", -1, 10, 84, 70, 9
+  COMBOBOX IDC_THREADS, 82, 82, 118, 150, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+  LTEXT "If the file &exists:", -1, 10, 104, 70, 9
+  COMBOBOX IDC_EXISTS, 82, 102, 118, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+  AUTOCHECKBOX "&Make an index for the search", IDC_INDEX, 10, 126, 310, 10
+  AUTOCHECKBOX "&Verify: decode each block and compare it with the source (slower)", IDC_VERIFY, 10, 140, 310, 10
+  LTEXT "The source files stay. The compressed file has the same bytes for each number of threads.", -1, 10, 160, 310, 18
+  DEFPUSHBUTTON "Compress", IDOK, 206, 190, 54, 14
+  PUSHBUTTON "Cancel", IDCANCEL, 266, 190, 54, 14
+END
+
+IDD_EXTRACT DIALOGEX 0, 0, 330, 184
+STYLE DLG
+CAPTION "Extract"
+FONT 9, "Segoe UI"
+BEGIN
+  LTEXT "", IDC_FILES, 10, 10, 310, 10, SS_PATHELLIPSIS | SS_NOPREFIX
+  LTEXT "&Write to:", IDC_OUT_LABEL, 10, 28, 310, 9
+  EDITTEXT IDC_OUT, 10, 39, 252, 14, ES_AUTOHSCROLL
+  PUSHBUTTON "&Browse...", IDC_BROWSE, 268, 39, 52, 14
+  LTEXT "&Threads:", -1, 10, 64, 70, 9
+  COMBOBOX IDC_THREADS, 82, 62, 118, 150, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+  LTEXT "&Memory limit (MB):", -1, 10, 84, 70, 9
+  COMBOBOX IDC_MEMORY, 82, 82, 118, 120, CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+  LTEXT "If the file &exists:", -1, 10, 104, 70, 9
+  COMBOBOX IDC_EXISTS, 82, 102, 118, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+  AUTOCHECKBOX "&Recover: the file has damage. Write all good blocks", IDC_RECOVER, 10, 128, 310, 10
+  DEFPUSHBUTTON "Extract", IDOK, 206, 162, 54, 14
+  PUSHBUTTON "Cancel", IDCANCEL, 266, 162, 54, 14
+END
+
+IDD_PROGRESS DIALOGEX 0, 0, 440, 230
+STYLE WND
+CAPTION "logami"
+FONT 9, "Segoe UI"
+BEGIN
+  LTEXT "", IDC_NAME, 8, 8, 424, 10, SS_PATHELLIPSIS | SS_NOPREFIX
+  CONTROL "", IDC_BAR, PROGRESS_CLASS, 0, 8, 22, 424, 10
+  LTEXT "", IDC_STATUS, 8, 37, 424, 10, SS_NOPREFIX
+  CONTROL "", IDC_LIST, WC_LISTVIEW, LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 8, 52, 424, 84
+  EDITTEXT IDC_LOG, 8, 142, 424, 58, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL
+  AUTOCHECKBOX "C&lose this window if there is no error", IDC_CLOSE_DONE, 8, 211, 180, 10
+  PUSHBUTTON "&Pause", IDC_PAUSE, 318, 208, 54, 14
+  DEFPUSHBUTTON "Cancel", IDCANCEL, 378, 208, 54, 14
+END
+
+IDD_SEARCH DIALOGEX 0, 0, 520, 320
+STYLE WND
+CAPTION "Search"
+FONT 9, "Segoe UI"
+BEGIN
+  LTEXT "Compressed &files:", -1, 8, 7, 100, 9
+  LISTBOX IDC_FILES, 8, 18, 206, 50, LBS_EXTENDEDSEL | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP
+  PUSHBUTTON "&Add...", IDC_ADD, 8, 72, 48, 14
+  PUSHBUTTON "Remo&ve", IDC_REMOVE, 60, 72, 48, 14
+  PUSHBUTTON "Make &index", IDC_MAKE_INDEX, 112, 72, 56, 14
+  LTEXT "Search &terms, one on each line:", -1, 222, 7, 150, 9
+  EDITTEXT IDC_TERMS, 222, 18, 160, 50, ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL
+  LTEXT "A line must contain all terms, as full words or values.", IDC_TERMS_HELP, 222, 74, 186, 9
+  AUTORADIOBUTTON "&Lines", IDC_LINES, 390, 18, 60, 10, WS_GROUP | WS_TABSTOP
+  AUTORADIOBUTTON "Number of li&nes", IDC_COUNT, 390, 30, 70, 10
+  AUTORADIOBUTTON "Te&mplates", IDC_SUMMARY, 390, 42, 70, 10
+  AUTOCHECKBOX "&Use the index", IDC_USE_INDEX, 390, 57, 70, 10, WS_GROUP | WS_TABSTOP
+  DEFPUSHBUTTON "&Search", IDOK, 462, 18, 50, 16
+  PUSHBUTTON "First lines", IDC_PREVIEW, 462, 38, 50, 14
+  PUSHBUTTON "Options...", CMD_OPTIONS, 462, 56, 50, 14
+  CONTROL "", IDC_BAR, PROGRESS_CLASS, PBS_MARQUEE | NOT WS_VISIBLE, 420, 75, 92, 7
+  LTEXT "", IDC_STATUS, 8, 304, 390, 10, SS_ENDELLIPSIS | SS_NOPREFIX
+  PUSHBUTTON "&Copy", IDC_COPY, 404, 301, 50, 14
+  PUSHBUTTON "Save &results...", IDC_SAVE, 458, 301, 54, 14
+END
+
+IDD_OPTIONS DIALOGEX 0, 0, 300, 210
+STYLE DLG
+CAPTION "Options"
+FONT 9, "Segoe UI"
+BEGIN
+  GROUPBOX "Defaults", -1, 8, 6, 284, 94
+  LTEXT "&Level:", -1, 16, 22, 74, 9
+  COMBOBOX IDC_LEVEL, 94, 20, 118, 150, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+  LTEXT "&Threads:", -1, 16, 40, 74, 9
+  COMBOBOX IDC_THREADS, 94, 38, 118, 150, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+  LTEXT "&Memory limit (MB):", -1, 16, 58, 74, 9
+  COMBOBOX IDC_MEMORY, 94, 56, 118, 120, CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+  AUTOCHECKBOX "Make an &index after each compression", IDC_INDEX, 16, 80, 260, 10
+  GROUPBOX "Windows Explorer, for this user", -1, 8, 106, 284, 74
+  AUTOCHECKBOX "Show logami in the right-click &menu of files", IDC_MENU, 16, 120, 268, 10
+  AUTOCHECKBOX "&Open .lgm files with this program", IDC_ASSOC, 16, 134, 268, 10
+  LTEXT "On Windows 11, the menu items are below ""Show more options"" (Shift+F10). Do not move the program file after you select these.", -1, 16, 150, 268, 26
+  DEFPUSHBUTTON "OK", IDOK, 178, 189, 54, 14
+  PUSHBUTTON "Cancel", IDCANCEL, 238, 189, 54, 14
+END
+
+IDD_ABOUT DIALOGEX 0, 0, 260, 252
+STYLE DLG
+CAPTION "About logami"
+FONT 9, "Segoe UI"
+BEGIN
+  CONTROL "LogOrigami logo", IDC_LOGO, "STATIC", SS_OWNERDRAW, 45, 8, 170, 124
+  CTEXT "", IDC_NAME, 10, 138, 240, 16, SS_NOPREFIX
+  CTEXT "A lossless compressor for logs, with search in the compressed files.", -1, 10, 157, 240, 9
+  CTEXT "Copyright (c) 2026, Ron Dilley\nLicense GPLv3+: GNU GPL version 3 or later. There is NO WARRANTY.", -1, 10, 173, 240, 20
+  CTEXT "This program contains zstd, Copyright (c) Meta Platforms, Inc. and affiliates (BSD license).", -1, 10, 200, 240, 20
+  DEFPUSHBUTTON "OK", IDOK, 103, 230, 54, 14
+END
+
+1 VERSIONINFO
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "logami: compress, extract, and search logs"
+      VALUE "ProductName", "LogOrigami"
+      VALUE "LegalCopyright", "Copyright (c) 2026, Ron Dilley. GPL-3.0-or-later"
+      VALUE "OriginalFilename", "logami-gui.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

@@ -20,9 +20,9 @@ AC_CONFIG_COMMANDS([config.system], [
     old=`cat config.system 2>/dev/null`
     if test "x$old" != "x$build_system" && { test -f libzstd.a || test -f src/logami-main.o || test -f src/logami-main.obj; }; then
         AC_MSG_NOTICE([removing the compiled files of a different system or zstd])
-        rm -f src/*.o src/*.obj third_party/zstd/*/*.o third_party/zstd/*/*.obj libzstd.a "logami$exeext"
+        rm -f src/*.o src/*.obj src/gui/*.o src/gui/*.obj third_party/zstd/*/*.o third_party/zstd/*/*.obj libzstd.a "logami$exeext" "logami-gui$exeext"
         # The lists of header files have paths of the previous system. make must read them, so keep empty files.
-        for f in src/.deps/*.Po third_party/zstd/*/.deps/*.Po; do
+        for f in src/.deps/*.Po src/gui/.deps/*.Po third_party/zstd/*/.deps/*.Po; do
             if test -f "$f"; then echo '# dummy' > "$f"; fi
         done
     fi

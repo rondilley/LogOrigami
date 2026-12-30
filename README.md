@@ -6,7 +6,7 @@
 
 by Ron Dilley <ron@rondilley.com>
 
-logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C.
+logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C. On Windows, there is also a graphical program, `logami-gui.exe`. Refer to [docs/GUI.md](docs/GUI.md).
 
 Logs contain the same text again and again. logami finds the constant text of each line (the template) one time. It stores the times, numbers, and addresses as integers, in columns. If a log has many different quoted texts, as web logs do, it stores each different text one time. Then it compresses the columns with zstd, which is part of the program.
 
@@ -80,7 +80,7 @@ To always use the source, run `./bootstrap --bundled-zstd`. This is necessary fo
 
 If the zstd library is not version 1.5.7, the compressed files can have different bytes. All versions of logami can read them.
 
-The build finds the system and makes the program for it: `logami.exe` on Windows, and `logami` on Linux, BSD, and macOS. If you copy the tree to a different system, run `./bootstrap` and `./configure` again. `configure` removes the compiled files of the previous system. If the autotools versions are the same on the two systems, `make` starts `configure` for you.
+The build finds the system and makes the program for it: `logami.exe` and `logami-gui.exe` on Windows, and `logami` on Linux, BSD, and macOS. If you copy the tree to a different system, run `./bootstrap` and `./configure` again. `configure` removes the compiled files of the previous system. If the autotools versions are the same on the two systems, `make` starts `configure` for you.
 
 | Option of configure | Result |
 |---|---|

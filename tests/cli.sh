@@ -228,6 +228,8 @@ cat addr.lgm addr.lgm > two; "$L" --search 10.1.3.3 two | wc -l > n2; "$L" --sea
 "$L" -T1 --search 10.1.3.3 addr.lgm > one; "$L" -T4 --search 10.1.3.3 addr.lgm | cmp -s - one; ok $? "--search: the same output with 1 and 4 threads"
 "$L" -v --search 10.1.3.3 addr.lgm 2>&1 > /dev/null | grep -q 'lines agree'; ok $? "--search -v"
 
+"$L" --progress -c keep 2> err > z && cmp -s z log.lgm; ok $? "--progress gives the same output"
+[ "$(tail -n 1 err)" = "progress $(($(wc -c < keep))) $(($(wc -c < keep)))" ]; ok $? "--progress shows the end"
 is 2 "-T with a bad number" "$L" -T x log.lgm
 "$L" --verify -c keep | cmp -s - log.lgm; ok $? "--verify gives the same output"
 is 0 "--version" "$L" --version

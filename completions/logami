@@ -9,7 +9,7 @@ _logami() {
         -o|--output) compopt -o filenames; mapfile -t COMPREPLY < <(compgen -f -- "$cur"); return ;;
     esac
     if [[ $cur == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W '--decompress --test --recover --search --count --summary --index --no-index --stdout --output --force --keep --fast --best --threads --memory --verbose --verify --help --version' -- "$cur")
+        mapfile -t COMPREPLY < <(compgen -W '--decompress --test --recover --search --count --summary --index --no-index --stdout --output --force --keep --fast --best --threads --memory --verbose --progress --verify --help --version' -- "$cur")
         return
     fi
     for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
