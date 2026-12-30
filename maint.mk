@@ -1,5 +1,5 @@
 # Builds for development: sanitizers, fuzz programs, valgrind, gprof. To install, use ./configure and make.
-# usage: make -f maint.mk [all | check-full | search-check | valgrind | gprof | fuzz | clean]
+# usage: make -f maint.mk [all | check-full | search-check | gui-check (Windows) | gtk-check | valgrind | gprof | fuzz | clean]
 CC ?= cc
 CLANG ?= clang
 CFLAGS ?= -O3 -g
@@ -25,6 +25,8 @@ LDFLAGS += -static
 RES = $(B)/logami-res.o
 EXE = .exe
 GUI = $(B)/logami-gui.exe
+else ifeq (yes,$(shell command -v glib-compile-resources >/dev/null 2>&1 && pkg-config --exists 'gtk4 >= 4.12' 2>/dev/null && echo yes))
+GUI = $(B)/logami-gui
 endif
 ZSRC = $(wildcard $(Z)/common/*.c $(Z)/compress/*.c $(Z)/decompress/*.c) $(wildcard $(Z)/decompress/*.S)
 ZOBJ = $(patsubst $(Z)/%,$(B)/zstd/%.o,$(ZSRC))
@@ -58,7 +60,27 @@ $(B)/gui/res.o: src/gui/logami-gui.rc src/gui/logami-gui.manifest src/gui/logami
 	@mkdir -p $(@D)
 	$(WINDRES) -I src/gui -o $@ $<
 
-# The two tests of the graphical program, at the same time. Each run uses a new folder in build/ and deletes nothing.
+# The graphical program for Linux and FreeBSD, with GTK 4
+GTK_CFLAGS = $(shell pkg-config --cflags gtk4)
+GTK_LIBS = $(shell pkg-config --libs gtk4)
+GTK_OBJ = $(patsubst src/gui/%.c,$(B)/gui/%.o,$(filter-out %/resources.c,$(wildcard src/gui/gtk/*.c)) src/gui/job.c src/gui/worker.c) $(B)/gui/resources.o
+$(B)/logami-gui: $(OBJ) $(GTK_OBJ) $(ZOBJ)
+	$(CC) -pthread $(CFLAGS) $(LTO) $(LDFLAGS) -o $@ $^ $(ZLIB) $(GTK_LIBS)
+$(B)/gui/gtk/%.o: src/gui/gtk/%.c src/gui/gtk/gtk.h src/gui/job.h maint.mk m4/version.m4
+	@mkdir -p $(@D)
+	$(CC) $(STD) $(WARN) $(CFLAGS) $(LTO) $(GTK_CFLAGS) -c -o $@ $<
+$(B)/gui/resources.o: src/gui/gtk/logami-gui.gresource.xml src/gui/logami.png docs/images/LogOrigami_Logo_BW.jpeg
+	@mkdir -p $(@D)
+	glib-compile-resources --generate-source --sourcedir=. --target=$(B)/gui/resources.c $<
+	$(CC) $(CFLAGS) $(GTK_CFLAGS) -c -o $@ $(B)/gui/resources.c
+
+# The test of the GTK program. Each run uses a new folder in build/ and deletes only the large log that it made there.
+$(B)/gtk-test: tests/gui/gtk.c $(OBJ) $(filter-out %/main_gtk.o,$(GTK_OBJ)) $(ZOBJ)
+	$(CC) $(STD) $(WARN) -pthread $(CFLAGS) $(LTO) $(LDFLAGS) $(GTK_CFLAGS) -o $@ $^ $(ZLIB) $(GTK_LIBS)
+gtk-check: $(B)/logami $(B)/logami-gui $(B)/gtk-test
+	sh tests/gui/gtk.sh $(B)/gtk-test $(B)/logami-gui $(B)/logami $(B)/gtk-check-$$(date +%Y%m%d-%H%M%S)
+
+# The two tests of the graphical program for Windows, at the same time. Each run uses a new folder in build/ and deletes nothing.
 $(B)/explorer-test.exe: tests/gui/explorer.c $(OBJ) $(filter-out %/main_win.o,$(GUI_OBJ)) $(ZOBJ)
 	$(CC) $(STD) $(WARN) -pthread $(CFLAGS) $(LTO) $(LDFLAGS) -o $@ $^ $(ZLIB) $(GUI_LIBS)
 gui-check: $(B)/logami$(EXE) $(GUI) $(B)/explorer-test.exe
@@ -116,7 +138,7 @@ search-check: $(B)/logami$(EXE) $(B)/search-san $(B)/search-tsan $(B)/cover-inde
 
 clean:
 	rm -rf $(B)/logami$(EXE) $(B)/logami-san $(B)/logami-tsan $(B)/logami-prof $(B)/fuzz-* $(B)/zstd $(B)/*.o
-.PHONY: all check-full search-check gui-check clean valgrind gprof fuzz
+.PHONY: all check-full search-check gui-check gtk-check clean valgrind gprof fuzz
 
 $(B)/stages: tests/bench/stages.c $(SRC:%=src/%.c) src/lgm.h $(ZOBJ)
 	$(CC) $(STD) $(CFLAGS) -o $@ $< $(filter-out src/enc.c,$(SRC:%=src/%.c)) $(ZOBJ) $(ZLIB)

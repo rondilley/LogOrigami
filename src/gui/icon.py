@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws logami.ico: a folded crane on a page of a log. It needs Pillow. The .ico file is in git, so a build does not start this."""
+"""Draws logami.ico and logami.png: a folded crane on a page of a log. It needs Pillow. The two files are in git, so a build does not start this."""
 import os
 from PIL import Image, ImageDraw
 S = 1024
@@ -18,3 +18,4 @@ poly('#f7bd6b', (37, 60), (20, 48), (30, 52), (45, 50))             # neck and h
 poly('#e2574c', (20, 48), (10, 57), (25, 51))
 poly('#f7bd6b', (55, 66), (88, 57), (50, 56))                       # tail
 im.save(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logami.ico'), sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
+im.resize((256, 256), Image.LANCZOS).save(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logami.png'), optimize=True)      # for the GTK program

@@ -6,7 +6,7 @@
 
 by Ron Dilley <ron@rondilley.com>
 
-logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C. On Windows, there is also a graphical program, `logami-gui.exe`. Refer to [docs/GUI.md](docs/GUI.md).
+logami is a lossless compressor for text logs. It is a small command line program for UNIX systems, macOS, and Windows, in C. On Windows and Linux, there is also a graphical program, `logami-gui`. Refer to [docs/GUI.md](docs/GUI.md).
 
 Logs contain the same text again and again. logami finds the constant text of each line (the template) one time. It stores the times, numbers, and addresses as integers, in columns. If a log has many different quoted texts, as web logs do, it stores each different text one time. Then it compresses the columns with zstd, which is part of the program.
 
@@ -80,13 +80,16 @@ To always use the source, run `./bootstrap --bundled-zstd`. This is necessary fo
 
 If the zstd library is not version 1.5.7, the compressed files can have different bytes. All versions of logami can read them.
 
-The build finds the system and makes the program for it: `logami.exe` and `logami-gui.exe` on Windows, and `logami` on Linux, BSD, and macOS. If you copy the tree to a different system, run `./bootstrap` and `./configure` again. `configure` removes the compiled files of the previous system. If the autotools versions are the same on the two systems, `make` starts `configure` for you.
+The build finds the system and makes the program for it: `logami.exe` and `logami-gui.exe` on Windows, and `logami` on Linux, BSD, and macOS. On Linux, it also makes `logami-gui` if GTK 4.12 or a subsequent version is there. On Debian and Ubuntu, install the package `libgtk-4-dev`.
+
+If you copy the tree to a different system, run `./bootstrap` and `./configure` again. `configure` removes the compiled files of the previous system. If the autotools versions are the same on the two systems, `make` starts `configure` for you.
 
 | Option of configure | Result |
 |---|---|
 | `--prefix=DIR` | Installs below `DIR`. The default is `/usr/local`. |
 | `--enable-hardening` | Adds compiler and linker flags that help against attacks |
 | `--disable-lto` | Does not use link-time optimization |
+| `--without-gui` | Does not make the graphical program with GTK |
 | `--with-system-zstd` | Uses the zstd library of the system, also if `third_party/zstd` is there |
 
 ### FreeBSD
@@ -197,6 +200,8 @@ These targets are for a source tree with the test logs in `samples/`. The logs a
 | Command | Result |
 |---|---|
 | `make check` | Command line tests. They make their own data. |
+| `make -f maint.mk gtk-check` | Linux: test of the graphical program. It must have GTK 4 and `xvfb`. |
+| `make -f maint.mk gui-check` | Windows: test of the graphical program |
 | `make check-full` | Lossless test of all sample logs, also with sanitizers (with clang) |
 | `make search-check` | The search and the index with sanitizers (with clang). It operates without `samples/`. |
 | `make fuzz` | Fuzz tests of the encoder, the decoder, and the index (with clang) |

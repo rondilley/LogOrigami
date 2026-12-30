@@ -33,22 +33,42 @@ logami_LDFLAGS += -static
 logami_LDADD += src/logami-res.o
 logami_DEPENDENCIES += src/logami-res.o
 endif
-if WINDOWS
 # The graphical program. It contains the command line program (src/gui/worker.c).
+logami_gui_CPPFLAGS = $(ZSTD_CPPFLAGS)
+if WINDOWS
 bin_PROGRAMS += logami-gui
-endif
 logami_gui_SOURCES = src/gui/dialogs.c src/gui/explorer.c src/gui/find.c src/gui/job.c src/gui/main_win.c src/gui/main_window.c src/gui/progress.c src/gui/util.c src/gui/view.c src/gui/worker.c \
   src/gui/job.h src/gui/res.h src/gui/win32.h src/enc.c src/dec.c src/file.c src/index.c src/part.c src/search.c src/lex.c src/lgtime.c src/tset.c src/util.c src/lgm.h src/win.c src/win.h
-logami_gui_CPPFLAGS = $(ZSTD_CPPFLAGS)
 logami_gui_CFLAGS = $(AM_CFLAGS) $(WARN) $(LTO_CFLAGS)
 logami_gui_LDFLAGS = $(HARDEN_LDFLAGS) -static -mwindows
 logami_gui_LDADD = src/gui/res.o $(ZSTD_LINK) $(ZSTD_LIBS) -lcomctl32 -lole32 -lwindowscodecs -luuid -lshell32 -lshlwapi -luxtheme -lgdi32
 logami_gui_DEPENDENCIES = src/gui/res.o $(ZSTD_LINK)
+endif
+if GTK
+bin_PROGRAMS += logami-gui
+logami_gui_SOURCES = src/gui/gtk/child.c src/gui/gtk/dialogs.c src/gui/gtk/find.c src/gui/gtk/main_gtk.c src/gui/gtk/main_window.c src/gui/gtk/progress.c src/gui/gtk/util.c src/gui/gtk/view.c src/gui/job.c src/gui/worker.c \
+  src/gui/job.h src/gui/gtk/gtk.h src/enc.c src/dec.c src/file.c src/index.c src/part.c src/search.c src/lex.c src/lgtime.c src/tset.c src/util.c src/lgm.h src/win.c src/win.h
+nodist_logami_gui_SOURCES = src/gui/gtk/resources.c
+logami_gui_CFLAGS = $(AM_CFLAGS) $(WARN) $(LTO_CFLAGS) $(GTK_CFLAGS)
+logami_gui_LDFLAGS = $(HARDEN_LDFLAGS)
+logami_gui_LDADD = $(ZSTD_LINK) $(ZSTD_LIBS) $(GTK_LIBS)
+logami_gui_DEPENDENCIES = $(ZSTD_LINK)
+desktopdir = $(datadir)/applications
+desktop_DATA = src/gui/gtk/com.rondilley.logami.desktop
+mimedir = $(datadir)/mime/packages
+mime_DATA = src/gui/gtk/com.rondilley.logami.xml
+icondir = $(datadir)/icons/hicolor/256x256/apps
+icon_DATA = src/gui/gtk/com.rondilley.logami.png
+endif
+src/gui/gtk/resources.c: src/gui/gtk/logami-gui.gresource.xml src/gui/logami.png docs/images/LogOrigami_Logo_BW.jpeg
+	$(AM_V_GEN)$(MKDIR_P) src/gui/gtk && $(GLIB_COMPILE_RESOURCES) --generate-source --sourcedir=$(srcdir) --target=$@ $(srcdir)/src/gui/gtk/logami-gui.gresource.xml
+src/gui/gtk/com.rondilley.logami.png: src/gui/logami.png
+	$(AM_V_GEN)$(MKDIR_P) src/gui/gtk && cp $(srcdir)/src/gui/logami.png $@
 src/gui/res.o: src/gui/logami-gui.rc src/gui/logami-gui.manifest src/gui/logami.ico src/gui/res.h docs/images/LogOrigami_Logo_BW.jpeg
 	$(AM_V_GEN)$(MKDIR_P) src/gui && $(WINDRES) -I $(srcdir)/src/gui -o $@ $(srcdir)/src/gui/logami-gui.rc
 src/logami-res.o: src/logami.rc src/logami.manifest src/gui/logami.ico
 	$(AM_V_GEN)$(MKDIR_P) src && $(WINDRES) -I $(srcdir)/src -o $@ $(srcdir)/src/logami.rc
-CLEANFILES = src/logami-res.o src/gui/res.o
+CLEANFILES = src/logami-res.o src/gui/res.o src/gui/gtk/resources.c src/gui/gtk/com.rondilley.logami.png
 
 libzstd_a_CPPFLAGS = -DXXH_NAMESPACE=ZSTD_
 libzstd_a_CFLAGS = $(AM_CFLAGS)
@@ -127,7 +147,8 @@ FORMAT1 = tests/format1/related_columns.lgm tests/format1/related_ipv6.lgm tests
   tests/format1/encodings1.lgm tests/format1/encodings2.lgm tests/format1/encodings3.lgm tests/format1/two_files.lgm \
   tests/format1/times.lgm tests/format1/sizes.lgm tests/format1/fractions.lgm tests/format1/sequence.lgm tests/format1/uuids.lgm
 EXTRA_DIST = bootstrap m4/version.m4 LICENSE README.md docs/images/LogOrigami_Logo_BW.jpeg docs/images/LogOrigami_Logo_Text.jpeg TODO maint.mk logami.1.in src/logami.rc src/logami.manifest \
-  src/gui/logami-gui.rc src/gui/logami-gui.manifest src/gui/logami.ico src/gui/icon.py tests/gui/win32.py tests/gui/explorer.c \
+  src/gui/logami-gui.rc src/gui/logami-gui.manifest src/gui/logami.ico src/gui/icon.py src/gui/logami.png tests/gui/win32.py tests/gui/explorer.c tests/gui/gtk.c tests/gui/gtk.sh \
+  src/gui/gtk/logami-gui.gresource.xml src/gui/gtk/com.rondilley.logami.desktop src/gui/gtk/com.rondilley.logami.xml \
   third_party/zstd/LICENSE third_party/zstd/ORIGIN tests/system.sh tests/cli.sh tests/check.sh tests/valgrind.sh tests/gprof.sh \
   tests/fuzz/roundtrip.c tests/fuzz/decode.c tests/fuzz/index.c tests/fuzz/seeds.c tests/fuzz/cover_fuzz.c tests/search/README.md tests/search/random_search.c tests/search/check.sh tests/search/reference.py tests/search/examples.py tests/search/examples.txt tests/bench/bench.py tests/bench/compare.py tests/bench/compare_setup.sh docs/COMPARISON.md tests/bench/stages.c tests/bench/system_bench.sh tests/bench/bench_tool.c docs/benchmarks/README.md \
   tests/format1/cksum $(FORMAT1) \

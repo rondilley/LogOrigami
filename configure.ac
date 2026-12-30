@@ -20,9 +20,9 @@ AC_CONFIG_COMMANDS([config.system], [
     old=`cat config.system 2>/dev/null`
     if test "x$old" != "x$build_system" && { test -f libzstd.a || test -f src/logami-main.o || test -f src/logami-main.obj; }; then
         AC_MSG_NOTICE([removing the compiled files of a different system or zstd])
-        rm -f src/*.o src/*.obj src/gui/*.o src/gui/*.obj third_party/zstd/*/*.o third_party/zstd/*/*.obj libzstd.a "logami$exeext" "logami-gui$exeext"
+        rm -f src/*.o src/*.obj src/gui/*.o src/gui/*.obj third_party/zstd/*/*.o third_party/zstd/*/*.obj libzstd.a "logami$exeext" "logami-gui$exeext" src/gui/gtk/*.o src/gui/gtk/resources.c
         # The lists of header files have paths of the previous system. make must read them, so keep empty files.
-        for f in src/.deps/*.Po src/gui/.deps/*.Po third_party/zstd/*/.deps/*.Po; do
+        for f in src/.deps/*.Po src/gui/.deps/*.Po src/gui/gtk/.deps/*.Po third_party/zstd/*/.deps/*.Po; do
             if test -f "$f"; then echo '# dummy' > "$f"; fi
         done
     fi
@@ -89,6 +89,24 @@ AS_IF([test "x$with_system_zstd" = xno], [
     CPPFLAGS=$save_CPPFLAGS LIBS=$save_LIBS
 ])
 AM_CONDITIONAL([BUNDLED_ZSTD], [test "x$zstd" = xbundled])
+
+dnl The graphical program for UNIX systems: GTK 4. Without it, the build makes only the command line program.
+AC_ARG_VAR([GTK_CFLAGS], [compiler flags for GTK 4])
+AC_ARG_VAR([GTK_LIBS], [linker flags for GTK 4])
+AC_ARG_WITH([gui], [AS_HELP_STRING([--without-gui], [do not build logami-gui with GTK (default: build it if GTK 4.12 or later is there)])], [], [with_gui=auto])
+gtk=no
+AS_IF([test "x$windows" = xno && test "x$with_gui" != xno], [
+    AC_CHECK_PROGS([GLIB_COMPILE_RESOURCES], [glib-compile-resources], [no])
+    AC_MSG_CHECKING([for GTK, version 4.12 or later])
+    AS_IF([test "x$GLIB_COMPILE_RESOURCES" != xno && pkg-config --exists 'gtk4 >= 4.12' 2>/dev/null], [
+        gtk=yes
+        AS_IF([test -z "${GTK_CFLAGS+x}"], [GTK_CFLAGS=`pkg-config --cflags gtk4`])
+        AS_IF([test -z "${GTK_LIBS+x}"], [GTK_LIBS=`pkg-config --libs gtk4`])
+    ])
+    AC_MSG_RESULT([$gtk])
+    AS_IF([test "x$gtk" = xno && test "x$with_gui" = xyes], [AC_MSG_ERROR([GTK 4.12 or later is not available. Install it with its header files])])
+])
+AM_CONDITIONAL([GTK], [test "x$gtk" = xyes])
 
 dnl TRY_CFLAG(FLAG, VARIABLE): adds the flag to the variable if the compiler and the linker accept it.
 AC_DEFUN([TRY_CFLAG], [

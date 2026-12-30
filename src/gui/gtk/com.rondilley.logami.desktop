@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=logami
+GenericName=Log compressor
+Comment=Compress, extract, and search logs
+Exec=logami-gui %F
+Icon=com.rondilley.logami
+Terminal=false
+Categories=Utility;Archiving;Compression;GTK;
+MimeType=application/x-logami;
+Keywords=log;compress;extract;archive;search;

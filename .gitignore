@@ -23,6 +23,9 @@ build/
 .dirstamp
 /logami
 /logami.1
+/logami-gui
+/src/gui/gtk/resources.c
+/src/gui/gtk/com.rondilley.logami.png
 *.exe
 *.pdb
 *.ilk

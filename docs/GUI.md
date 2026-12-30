@@ -1,12 +1,19 @@
 # The graphical program
 
-`logami-gui` is the graphical program for `logami`. It has the usual form of an archive program such as 7-Zip. At this time it is available for Windows 10 and Windows 11.
+`logami-gui` is the graphical program for `logami`. It has the usual form of an archive program such as 7-Zip. It is available for Windows 10, Windows 11, and Linux. The functions are the same on the two systems.
 
-The program is one file, `logami-gui.exe`. It does not use DLLs of the compiler, and it does not use `logami.exe`.
+On Windows, the program is one file, `logami-gui.exe`. It does not use DLLs of the compiler. On Linux, the program is `logami-gui`, and it uses the GTK 4 library of the system. The program does not use `logami` or `logami.exe`.
 
 ## Build
 
 `make` builds `logami.exe` and `logami-gui.exe` on Windows. Refer to the build instructions in `README.md`.
+
+On Linux, `make` builds `logami-gui` if GTK 4.12 or a subsequent version is on the system with its header files. On Debian and Ubuntu, the package is `libgtk-4-dev`. Without GTK, `make` builds only `logami`.
+
+| Option of configure | Result |
+|---|---|
+| `--with-gui` | Stops with an error if GTK is not there |
+| `--without-gui` | Builds only `logami` |
 
 ## Windows of the program
 
@@ -17,10 +24,10 @@ The program is one file, `logami-gui.exe`. It does not use DLLs of the compiler,
 | Extract | Threads, memory limit, name of the result, and recovery of a damaged file |
 | Progress | Progress, time, speed, and messages for each file, with Pause and Cancel |
 | Search | A maximum of 16 terms in one or more files. It shows lines, the number of lines, or templates. |
-| Options | The default values, and the menu of Windows Explorer |
+| Options | The default values. On Windows, also the menu of Windows Explorer. |
 | About | The logo, the version, and the licenses |
 
-You can also move files from Windows Explorer into the first window or the search window. If you open a `.lgm` file, the search window shows its first 10,000 lines.
+You can also move files from Windows Explorer, or from the file manager of Linux, into the first window or the search window. If you open a `.lgm` file, the search window shows its first 10,000 lines.
 
 ## Options of `logami` in the graphical program
 
@@ -54,6 +61,19 @@ In Options, you can add `logami` to the right-click menu of files and folders. Y
 
 On Windows 11, the items are below "Show more options".
 
+## File managers on Linux
+
+`make install` installs a `.desktop` file, an icon, and the file type `application/x-logami` for `.lgm` files. After the installation, the desktop must read these files again:
+
+```
+sudo update-mime-database /usr/local/share/mime
+sudo update-desktop-database /usr/local/share/applications
+```
+
+You can then open `.lgm` files with this program. There is no item for the right-click menu, because each file manager has a different method for it.
+
+"Delete" moves files to the trash. The program keeps its settings in `~/.config/logami/gui.conf`.
+
 ## Command line
 
 ```
@@ -69,18 +89,28 @@ The work runs in a second process: `logami-gui --worker` is the full command lin
 |---|---|
 | `job.c`, `job.h` | The part for all systems: selected values, file names, command line of the worker, messages, and text of the results |
 | `worker.c` | The command line program in the graphical program |
-| `util.c`, `explorer.c`, `view.c` | Windows functions, the Explorer menu, and the view of the results |
-| `main_window.c`, `dialogs.c`, `progress.c`, `find.c`, `main_win.c` | The windows |
-| `icon.py` | Makes `logami.ico`, the icon of `logami-gui.exe` and `logami.exe`. The build does not use `icon.py`. |
+| `util.c`, `explorer.c`, `view.c` | Windows: system functions, the Explorer menu, and the view of the results |
+| `main_window.c`, `dialogs.c`, `progress.c`, `find.c`, `main_win.c` | Windows: the windows |
+| `gtk/main_window.c`, `gtk/dialogs.c`, `gtk/progress.c`, `gtk/find.c`, `gtk/main_gtk.c` | Linux: the windows |
+| `gtk/child.c` | Linux: start, pause, and stop of the worker, and the memory for the text of the results |
+| `gtk/util.c`, `gtk/view.c` | Linux: messages, the configuration file, tables, and the view of the results |
+| `gtk/com.rondilley.logami.desktop`, `gtk/com.rondilley.logami.xml` | Linux: the data for the desktop |
+| `icon.py` | Makes `logami.ico` for Windows and `logami.png` for Linux. The build does not use `icon.py`. |
 
-A program for a different system uses `job.c` and `worker.c`, and has its own windows. The plan is GTK for Linux and FreeBSD, and Cocoa for macOS.
+A program for a different system uses `job.c` and `worker.c`, and has its own windows. The GTK program has code for FreeBSD, but no test ran there. The plan for macOS is Cocoa.
+
+On Linux, the worker also stops if the graphical program stops. Pause uses the signals `SIGSTOP` and `SIGCONT`.
 
 ## Tests
 
 | Command | Function |
 |---|---|
-| `make -f maint.mk gui-check` | Builds the programs and does the two tests below. If the shell does not find `python3`, add `PYTHON=PATH`. |
-| `python tests/gui/win32.py logami-gui.exe logami.exe NEW_FOLDER` | Operates the windows, and compares each result with that of `logami` |
+| `make -f maint.mk gui-check` | Windows: builds the programs and does the two tests below. If the shell does not find `python3`, add `PYTHON=PATH`. |
+| `python tests/gui/win32.py logami-gui.exe logami.exe NEW_FOLDER` | Operates the windows, and compares each result with that of `logami`. It also does a test of the percentage in the progress window. |
 | `tests/gui/explorer.c` | Does a test of the Explorer menu in a private registry file |
+| `make -f maint.mk gtk-check` | Linux: builds the programs and starts `tests/gui/gtk.sh` |
+| `sh tests/gui/gtk.sh gtk-test logami-gui logami NEW_FOLDER` | Operates the windows, compares each result with that of `logami`, and does a test of the start and the end of the program |
 
-The tests delete no files.
+The Windows tests delete no files. The Linux test deletes only its large log of 500 MB, which it makes in `NEW_FOLDER`.
+
+The Linux test must have `Xvfb` and `xvfb-run`, in the package `xvfb` on Debian and Ubuntu. It uses a display of its own. To use your screen, set `GTK_TEST_DISPLAY=1`. The windows then open on your screen, and the test can change your clipboard.

@@ -9,50 +9,58 @@
 	* Added "make search-check", a reference program for the match rule, and fuzz tests for the index.
 	* bootstrap has the execute permission again.
 
+	After version 0.2.0:
+
+	* Added logami-gui.exe, a graphical program for Windows, and the option `--progress`, which gives data to a different program.
+	* Added logami-gui for Linux, with GTK 4.12 or a subsequent version: src/gui/gtk/, a .desktop file, and a file type for .lgm.
+	* configure: added --with-gui and --without-gui. Without GTK, the build makes only logami.
+	* Added "make -f maint.mk gtk-check", the test of the GTK program.
+	* src/gui/progress.c: the percentage does not include the index tasks. tests/gui/win32.py has a test for this.
+
 2026-12-26  Ron Dilley  <ron@rondilley.com>
 
 	* Version 0.1.0 is complete.
 	* Added docs/HOW-IT-WORKS.md: an explanation of the method, with diagrams.
 	* lex_resume: corrected two heap overflows, for a line with many "::1" fields and for a line with millions of NUL bytes.
-	* hash_bytes: the multiplier is now random also. Before, some texts had the same hash for each seed.
+	* hash_bytes: the multiplier is also random. Before, some texts had the same hash for each seed.
 	* merge, int_column: limits for the memory and the time of hostile logs.
 	* str_column: test the correct variable after link_to, and count the strings one time only.
 	* A string that becomes text cannot make a template too long.
 	* The decoder does a check of the source checksum of DICT and END blocks.
-	* A failed compression does not delete an output that is not a regular file.
+	* A compression with an error does not delete an output that is not a regular file.
 	* One heap with large pages for the full program (glibc).
-	* SSE2 search for the end of a quoted text.
+	* SSE2 code finds the end of a quoted text.
 	* Level 9: blocks of 64 MB, and a zstd level for each stream.
 	* Links at each distance for large numbers, and value tables with more different values.
 	* Added -M, --memory: a limit for the memory of the decompression. The decoder uses fewer threads if the blocks do not fit.
-	* distinct: a better estimate of the number of different values. Large columns with repeats after a long distance get a value table.
+	* `distinct`: a better estimate of the number of different values. Large columns with repeats after a long distance get a value table.
 
 2026-12-25  Ron Dilley  <ron@rondilley.com>
 
 	* First version of the encoder and the decoder.
-	* Added the autotools build, the manual page, and the bash completion.
-	* Added relations between columns, and fixed fields as template text.
+	* Added the autotools build, the manual page, and the bash command-line file.
+	* Added relations between columns, and fields with one value as template text.
 	* Added links between IPv6 columns.
 	* Added --recover for files with damage.
 	* Set the file format to version 1.
 	* Added threads for compression and decompression.
 	* Added "make benchmark", which writes a report of the system and the speeds.
-	* Added tests, fuzz programs, and builds for valgrind and gprof.
+	* Added tests, fuzz tests, and builds for valgrind and gprof.
 	* Added the Windows build with MSYS2 UCRT64.
 	* Added macOS: the tests operate with the BSD tools, and "make benchmark" shows each type of core.
-	* configure: the default flags are now "-O3 -g". Before, the build used "-g -O2".
+	* configure: the default flags are "-O3 -g". Before, the build used "-g -O2".
 	* configure: clear the header lists of the previous system after a copy of the tree.
 	* The synthetic log of "make benchmark" is the same with GCC and clang.
 	* bootstrap: use the zstd library of the system, or download the zstd source to third_party/zstd.
 	* configure: added --with-system-zstd.
-	* The XXH64 checksum is now in src/util.c.
+	* Moved the XXH64 checksum to src/util.c.
 	* Tests on FreeBSD 14.2.
 	* Do not add an offset to a null pointer when a buffer is empty.
 	* Added two time layouts to format version 1: "MM.DD hh:mm:ss" and seconds since 1970.
 	* Added the field type SIZE to format version 1: a text such as "(1.39 KB)" after its number uses no space.
 	* Added two time layouts to format version 1: "YYYY-MM-DD-hh.mm.ss" and "YYYYMD-h:m:s:mmm".
-	* The fractions of the line times are now differences from the line before, in stream 19 of format version 1.
-	* A sequence number for the lines of all templates is now a difference from the line before, in stream 20 of format version 1.
+	* The fractions of the line times are differences from the line before, in stream 19 of format version 1.
+	* A sequence number for the lines of all templates is a difference from the line before, in stream 20 of format version 1.
 	* A quoted text can be one string field. The encoder selects this for each block. Web logs are 28% to 52% smaller at -9.
 	* The tests for the new fields do not read the digits a second time.
 	* The comparison has six more logs that had no part in the work.

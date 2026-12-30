@@ -5,7 +5,8 @@ Short-term:
 -----------
 * Test version 0.2.0 on macOS and FreeBSD, also with "make search-check"
 
-* Graphical program: windows for Linux and FreeBSD (GTK), then macOS (Cocoa).
+* Graphical program: test the GTK windows on FreeBSD, then make windows for
+  macOS (Cocoa).
   The part for all systems is src/gui/job.c. Refer to docs/GUI.md.
 
 Long-term:
@@ -13,8 +14,8 @@ Long-term:
 * ON HOLD - Known templates: edit, tag, and label them. The user tells
   logami about a known log structure and its key fields, so that logami does
   better and faster work on it.
-  The plan and the measurements are in docs/TEMPLATES-PLAN.md. They show that the
-  gain is in the search and the index, not in the ratio or the compression speed.
+  The plan and the measurements are in docs/TEMPLATES-PLAN.md. They show that
+  the search and the index get better, but not the ratio or the compression speed.
   - Goal: a template file that the user can edit. It contains templates, a name
     or a tag for each template, and a label for each field, for example
     "source address" or "user".

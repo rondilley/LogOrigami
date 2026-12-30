@@ -1,19 +1,22 @@
 After version 0.2.0:
 
 * logami-gui.exe is a graphical program for Windows, in the form of 7-Zip. It
-  compresses, extracts, tests, recovers, indexes, and searches. Refer to
-  docs/GUI.md.
-* --progress writes the position in the source file, for other programs.
+  has the functions of logami: compression, extraction, test, recovery, the
+  index, and the search. Refer to docs/GUI.md.
+* logami-gui is the same graphical program for Linux, with GTK 4.12 or a
+  subsequent version. `configure --without-gui` does not build it.
+* `--progress` writes the position in the source file. A different program can
+  read it.
 * logami.exe has an icon on Windows.
 
 Version 0.2.0 (2026-12-29):
 
-* --search finds the lines with a word, a text, a number, or an address in
+* `--search` finds the lines with a word, a text, a number, or an address in
   compressed files, without decompression of the full file. A line must agree
-  with each --search term.
-* --count shows the number of lines, and --summary shows each template of the
+  with each `--search` term.
+* `--count` shows the number of lines, and `--summary` shows each template of the
   lines with its times.
-* --index makes the index FILE.lgm.lgi. With it, --search reads only some
+* `--index` makes the index FILE.lgm.lgi. With it, `--search` reads only some
   blocks. The lines are the same with and without the index.
 * The file format is version 1, with no change.
 * Tested on Linux and Windows 11. The tests on FreeBSD and macOS are open.
@@ -24,9 +27,9 @@ Version 0.1.0 (2026-12-26):
 * File format version 1. Each subsequent version of logami must read it.
 * Quoted text, for example in web logs, can be one field.
 * Level 9 uses blocks of 64 MB: smaller files, but more memory.
-* The decompression has a memory limit: --memory.
+* The decompression has a memory limit: `--memory`.
 * Corrected two buffer overflows in the encoder, for lines with very many
   IPv6 addresses or NUL bytes.
-* --recover writes all good blocks of a file with damage.
+* `--recover` writes all good blocks of a file with damage.
 * Operates on Linux, FreeBSD, Windows 11, and macOS with an Apple processor.
-  The last changes were tested only on Linux.
+  The tests of the last changes ran only on Linux.

@@ -122,6 +122,16 @@ def t_damage():
     r = read(path('damage', 'part.txt')); ok(len(r) > 0 and r == read(path('damage', 'cli.txt')), 'recovery: the same bytes as logami')
     good = write(path('damage', 'good.lgm'), cli('-c', src)); a = App('--test', good); s, _ = finish(a); ok('1 OK' in s, 'test of a good file')
     a = App(good); w = a.window('Search'); until(lambda: 'lines' in item(w, STATUS) and 'start of the file' in item(w, STATUS), 'preview'); ok(True, 'first lines of a file'); u.PostMessageW(w, 0x10, None, None); ok(a.end() == 0, 'the program stops')
+def t_percent():
+    # Two files of the same size, with an index. The question about the second file stops the work at exactly 50%. The index must not count.
+    b = web(100000, 7); src = [write(path('percent', n), b) for n in ('a.log', 'b.log')]; write(path('percent', 'b.log.lgm'), b'old file'); seen = []
+    a = App('--add', *src); d = a.window('Compress'); choose(d, EXISTS, 0); check(d, INDEX, True); click(d, OK); w = a.window('% - logami')
+    def question():
+        seen.append(int(text(w).split('%')[0]))
+        return next((x for x in children(None, True, a.p.pid) if text(x) == 'logami' and name(x) == '#32770'), None)
+    q = until(question, 'question'); time.sleep(.5); x = text(w)
+    ok(x == '50% - logami', 'percentage after 1 of 2 files and its index, 50%: ' + x); ok(max(seen) <= 50, f'percentage during the first file and its index, 50% or less: {max(seen)}%')
+    u.PostMessageW(q, 0x466, 102, None); s, _ = finish(a); ok('2 OK, 0 with an error, 2 skipped' in s, 'percentage: the work is complete. ' + s)
 def t_cancel():
     src = write(path('cancel', 'big.log'), web(100000, 4) * 60); old = write(path('cancel', 'big.log.lgm'), b'old file')
     a = App('--add', src); d = a.window('Compress'); choose(d, LEVEL, 8); choose(d, EXISTS, 1); choose(d, 306, 2); click(d, OK); w = a.window('% - logami')

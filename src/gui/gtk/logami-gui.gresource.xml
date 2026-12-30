@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/com/rondilley/logami">
+    <file alias="logo.jpeg">docs/images/LogOrigami_Logo_BW.jpeg</file>
+    <file alias="icons/hicolor/256x256/apps/com.rondilley.logami.png">src/gui/logami.png</file>
+  </gresource>
+</gresources>

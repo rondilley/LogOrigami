@@ -168,7 +168,8 @@ static void ended(Run *r, int i, const End *e) {
     r->row[i].state = e->state;
     cell(l, i, 6, state_text[e->state]);
     r->failed += e->state == BAD || e->state == DAMAGE;
-    r->before += r->size; r->size = r->at = 0;
+    if (k->op != OP_INDEX) r->before += r->size;             /* the total does not include the index */
+    r->size = r->at = 0;
     if (e->state == GOOD || e->state == DAMAGE) {
         const uint64_t in = file_size(k->src); uint64_t out = k->dst ? file_size(k->dst) : 0;
         if (k->op == OP_TEST) { char *u = utf8(k->src); if (job_totals(u, &t)) out = t.bytes; free(u); }
@@ -180,9 +181,10 @@ static void ended(Run *r, int i, const End *e) {
     if (ListView_GetNextItem(l, -1, LVNI_SELECTED) == i) show_log(r);
 }
 static void tick(Run *r) {
-    const uint64_t at = __atomic_load_n(&r->at, __ATOMIC_RELAXED), done = r->before + at;
+    const int indexing = r->l.w[r->now].op == OP_INDEX;
+    const uint64_t done = r->before + (indexing ? 0 : __atomic_load_n(&r->at, __ATOMIC_RELAXED));
     const ULONGLONG t = (r->paused_at ? r->paused_at : GetTickCount64()) - r->start - r->paused; const double s = (double)t / 1000;
-    const int part = r->total ? (int)((double)done / (double)r->total * 1000) : 0, indexing = r->l.w[r->now].op == OP_INDEX;
+    const int part = r->total ? (int)((double)done / (double)r->total * 1000) : 0;
     char a[32], b[32], el[32], left[32], v[32]; wchar_t title[64];
     if (!indexing) SendDlgItemMessageW(r->w, IDC_BAR, PBM_SETPOS, (WPARAM)part, 0);
     job_bytes(a, done); job_bytes(b, r->total); job_time(el, (double)(t / 1000)); job_bytes(v, s > 0.2 ? (uint64_t)((double)done / s) : 0);
